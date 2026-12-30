@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     env:
       # Optional stable self-signed identity. Without it the build is ad-hoc
       # signed, which works — but every release then has a different signature,
@@ -88,6 +88,8 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM= \
             ${KEYCHAIN_FLAG:+"$KEYCHAIN_FLAG"} \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
             build
           # Say what came out, and refuse to publish an ad-hoc build when an
           # identity was supposed to be used. A release that is quietly signed
