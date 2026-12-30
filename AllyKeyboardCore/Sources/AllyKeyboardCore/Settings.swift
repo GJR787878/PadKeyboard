@@ -131,8 +131,9 @@ public struct Settings: Codable, Equatable {
 
     /// Show the keyboard by itself when the focused UI element is a text field,
     /// and hide it again when that field loses focus — the way a tablet's
-    /// floating keyboard comes up when you tap a text box. Off by default: the
-    /// system's own on-screen keyboard rises on touch too.
+    /// floating keyboard comes up when you tap a text box. On by default: the
+    /// keyboard is the only way to type on the tablet; it can be turned off in
+    /// Settings → 通用.
     public var autoShowOnTextFocus: Bool
 
     /// The layout the keyboard shows; Standard Multilingual on a new install
@@ -219,7 +220,7 @@ public struct Settings: Codable, Equatable {
                 dragToMove: Bool = true,
                 dragCooldownMs: Int = 400,
                 startCollapsed: Bool = false,
-                autoShowOnTextFocus: Bool = false,
+                autoShowOnTextFocus: Bool = true,
                 hideFromCapture: Bool = true,
                 fadeDuringVideo: Bool = true,
                 fadeWhenIdle: Bool = true,
@@ -355,7 +356,7 @@ public struct Settings: Codable, Equatable {
         self.dragToMove = try c.decodeIfPresent(Bool.self, forKey: .dragToMove) ?? true
         self.dragCooldownMs = Settings.clampDragCooldown(try c.decodeIfPresent(Int.self, forKey: .dragCooldownMs) ?? 400)
         self.startCollapsed = try c.decodeIfPresent(Bool.self, forKey: .startCollapsed) ?? false
-        self.autoShowOnTextFocus = try c.decodeIfPresent(Bool.self, forKey: .autoShowOnTextFocus) ?? false
+        self.autoShowOnTextFocus = try c.decodeIfPresent(Bool.self, forKey: .autoShowOnTextFocus) ?? true
         self.hideFromCapture = try c.decodeIfPresent(Bool.self, forKey: .hideFromCapture) ?? true
         self.fadeDuringVideo = try c.decodeIfPresent(Bool.self, forKey: .fadeDuringVideo) ?? true
         self.fadeWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .fadeWhenIdle) ?? true

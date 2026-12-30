@@ -30,6 +30,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var focusWatcher: FocusWatcher?
     /// Re-attaches the focus watcher whenever another app comes to the front.
     private var workspaceObserver: NSObjectProtocol?
+    /// Re-reads the focused element twice a second: catches dialogs whose app
+    /// posts no Accessibility notification, and starts working if the permission
+    /// arrives after launch. Cheap: a couple of AX reads per tick.
+    private var focusPollTimer: Timer?
+    /// Pending "focus left the field" hide, cancelled when a text field takes
+    /// focus again in time (see `textFocusChanged`).
+    private var autoHideWorkItem: DispatchWorkItem?
     /// The setting as last applied (Settings → General → "Show when a text field is focused").
     private var autoShowEnabled = false
     /// The keyboard is on screen only because a text field got focus: leaving
@@ -274,7 +281,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             attachFocusWatcher()
+            if focusPollTimer == nil {
+                let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                    self?.focusWatcher?.poll()
+                }
+                timer.tolerance = 0.15
+                RunLoop.main.add(timer, forMode: .common)
+                focusPollTimer = timer
+            }
         } else {
+            autoHideWorkItem?.cancel()
+            autoHideWorkItem = nil
+            focusPollTimer?.invalidate()
+            focusPollTimer = nil
             focusWatcher?.detach()
             autoShownByTextFocus = false
             if let observer = workspaceObserver {
@@ -300,13 +319,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func textFocusChanged(_ info: FocusInfo) {
         guard autoShowEnabled else { return }
         if info.isTextInput {
+            autoHideWorkItem?.cancel()
+            autoHideWorkItem = nil
             if keyboardWanted != true {
                 autoShownByTextFocus = true
                 showKeyboard()
             }
         } else if autoShownByTextFocus {
-            autoShownByTextFocus = false
-            hideKeyboard()
+            // Wait a beat before hiding: while a sheet opens or a dialog
+            // swaps its content, macOS briefly reports a window or group as
+            // focused. Hiding on that would take the keyboard away in the
+            // middle of typing. A text field that comes back in time cancels
+            // the hide.
+            autoHideWorkItem?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.autoShownByTextFocus else { return }
+                self.autoShownByTextFocus = false
+                self.hideKeyboard()
+            }
+            autoHideWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
         }
     }
 

@@ -756,7 +756,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .wide(collapsedCheck),
             .wide(autoShowCheck),
             .note("焦点进入文本框时自动升起键盘，离开时自动收起——像平板上的悬浮键盘。"
-                  + "需要辅助功能权限。默认关闭，因为系统自带的屏幕键盘也会在触摸时弹出。"),
+                  + "覆盖普通输入框、搜索框、下拉框、对话框和密码框，每半秒复查一次焦点，"
+                  + "弹窗里也能自动弹出。需要辅助功能权限。"),
             .gap,
             .setting("截图", captureCheck),
             .note("键盘照常显示，但不会出现在截图、录屏和屏幕共享里。关闭后即可截下键盘。"),
