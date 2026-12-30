@@ -30,8 +30,10 @@ for letters, digit in (
 
 CJK = re.compile(r"^[\u4e00-\u9fff]+$")
 
-# How many words of each length to keep (by frequency).
-KEEP = {2: 16000, 3: 7000, 4: 7000}
+# Words of each length to keep: the minimum jieba frequency. The old cut kept
+# only the top 16k/7k/7k words, which left ordinary nouns and names out;
+# these thresholds pull in ~105k more words (2–5 characters) for ~2.8 MB.
+KEEP = {2: 5, 3: 5, 4: 5, 5: 10}
 
 
 def digits_of_pinyin(py):
@@ -58,7 +60,7 @@ def main():
                 continue
             if len(word) == 1:
                 singles.append((word, freq))
-            elif len(word) in KEEP:
+            elif len(word) in KEEP and freq >= KEEP[len(word)]:
                 words.append((word, freq))
 
     best = {}  # (digits, word) -> weight
@@ -77,9 +79,9 @@ def main():
         for py in readings[0] if readings else []:
             add(digits_of_pinyin(py), word, freq)
 
-    # Words, most frequent of each length first.
-    for length, limit in KEEP.items():
-        group = sorted((w for w in words if len(w[0]) == length), key=lambda x: -x[1])[:limit]
+    # Words of each length, kept by frequency threshold.
+    for length in KEEP:
+        group = sorted((w for w in words if len(w[0]) == length), key=lambda x: -x[1])
         for word, freq in group:
             syllables = lazy_pinyin(word, style=Style.NORMAL)
             if any(not re.match(r"^[a-z]+$", s) for s in syllables):
