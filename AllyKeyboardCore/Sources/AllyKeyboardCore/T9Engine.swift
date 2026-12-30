@@ -20,9 +20,10 @@ public struct T9Candidate: Equatable, Hashable {
 ///
 /// Every word's pinyin is folded to digits (abc → 2 … wxyz → 9, so 你好
 /// ni hao → 64426) and kept in a dictionary read from `t9_dictionary.txt`,
-/// which `tools/build_t9_dictionary.py` builds from jieba's word frequencies
-/// and pypinyin. A query matches whole words whose digits it covers, and
-/// words whose digits start with it, ranked by frequency.
+/// which `tools/build_t9_dictionary.py` builds from the 雾凇拼音 (rime-ice)
+/// word list: its 8105 character table and frequency-weighted base lexicon.
+/// A query matches whole words whose digits it covers, and words whose
+/// digits start with it, ranked by frequency.
 public final class T9Engine {
 
     /// The phone keypad: which digit each pinyin letter sits on.
