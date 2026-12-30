@@ -30,7 +30,7 @@ public final class T9Engine {
         var map: [Character: Character] = [:]
         for (letters, digit) in [("abc", "2"), ("def", "3"), ("ghi", "4"), ("jkl", "5"),
                                  ("mno", "6"), ("pqrs", "7"), ("tuv", "8"), ("wxyz", "9")] {
-            for ch in letters { map[ch] = digit }
+            for ch in letters { map[ch] = Character(digit) }
         }
         return map
     }()
