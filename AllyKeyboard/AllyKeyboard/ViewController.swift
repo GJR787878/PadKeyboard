@@ -951,15 +951,16 @@ class ViewController: NSViewController {
 
     // MARK: - Scaled layout values (base constants live in AppConfig.Layout)
 
-    // The layout's own sizes (its file carries them), scaled by the size setting.
-    private var keyWidth:         CGFloat { CGFloat(layout.geometry.keyWidth)   * scale }
-    private var keyHeight:        CGFloat { CGFloat(layout.geometry.keyHeight)  * scale }
-    private var keySpacing:       CGFloat { CGFloat(layout.geometry.keySpacing) * scale }
-    private var rowSpacing:       CGFloat { CGFloat(layout.geometry.rowSpacing) * scale }
-    private var padding:          CGFloat { CGFloat(layout.geometry.padding)    * scale }
+    // The drawn sizes (the layout's own file carries them, stretched to the
+    // shared window for 九宫格), scaled by the size setting.
+    private var keyWidth:         CGFloat { CGFloat(drawLayout.geometry.keyWidth)   * scale }
+    private var keyHeight:        CGFloat { CGFloat(drawLayout.geometry.keyHeight)  * scale }
+    private var keySpacing:       CGFloat { CGFloat(drawLayout.geometry.keySpacing) * scale }
+    private var rowSpacing:       CGFloat { CGFloat(drawLayout.geometry.rowSpacing) * scale }
+    private var padding:          CGFloat { CGFloat(drawLayout.geometry.padding)    * scale }
     /// Labels grow with the key: a layout with taller keys gets larger text.
     private var labelScale: CGFloat {
-        CGFloat(layout.geometry.keyHeight / KeyboardLayout.Geometry().keyHeight)
+        CGFloat(drawLayout.geometry.keyHeight / KeyboardLayout.Geometry().keyHeight)
     }
     private var keyFontSizePrimary:   CGFloat { AppConfig.Layout.fontSizePrimary   * scale * labelScale }
     private var keyFontSizeSecondary: CGFloat { AppConfig.Layout.fontSizeSecondary * scale * labelScale }
@@ -1002,6 +1003,54 @@ class ViewController: NSViewController {
     private var t9CandidateMode = false
     private var isNineKeyLayout: Bool { layout.id == KeyboardLayout.nineKeyID }
 
+    /// The 26-key layout that pairs with 九宫格 for the 中/英 switch: the
+    /// keyboard keeps one window size for both, as a tablet keyboard does.
+    private var isQwertyPairLayout: Bool { layout.id == KeyboardLayout.standardMultilingualID }
+
+    /// Natural content size of a layout (no stretching), at the current scale
+    /// and bar settings.
+    private func naturalContentSize(of layout: KeyboardLayout) -> NSSize {
+        let g = layout.geometry
+        let pad = CGFloat(g.padding) * scale
+        let gap = CGFloat(g.rowSpacing) * scale
+        let kh = CGFloat(g.keyHeight) * scale
+        let contentW = layout.rows.indices.map { row -> CGFloat in
+            let end = layout.placements(inRow: row).map { $0.x + $0.width }.max() ?? 0
+            return CGFloat(end) * scale
+        }.max() ?? 0
+        let statusBarH = AppConfig.useCustomTitleBar ? customStatusBarHeight : 0
+        let h = CGFloat(layout.rows.count) * (kh + gap) - gap + pad * 2 + dragBarHeight + statusBarH
+        return NSSize(width: contentW + pad * 2, height: h)
+    }
+
+    /// The window size shared with the 26-key layout. Switching 中/英 keeps
+    /// the window exactly as it is: 九宫格's keys stretch to fill this size.
+    private var sharedQwertySize: NSSize {
+        naturalContentSize(of: layoutStore.layout(id: KeyboardLayout.standardMultilingualID))
+    }
+
+    /// The layout as drawn: the active one, except that 九宫格 gets a geometry
+    /// stretched to fill the 26-key layout's window (same size when switching
+    /// 中/英 — the tablet way).
+    private var drawLayout: KeyboardLayout {
+        guard layout.id == KeyboardLayout.nineKeyID else { return layout }
+        var l = layout
+        let target = sharedQwertySize
+        let g = l.geometry
+        let w = target.width / scale
+        let h = target.height / scale
+        let statusBarH = AppConfig.useCustomTitleBar ? customStatusBarHeight : 0
+        let bars = (dragBarHeight + statusBarH) / scale
+        let rows = CGFloat(l.rows.count)
+        guard rows > 0 else { return l }
+        let cols = CGFloat(l.rows.map(\.count).max() ?? 1)
+        let kw = (w - 2 * g.padding - (cols - 1) * g.keySpacing) / cols
+        let kh = (h - 2 * g.padding - bars - (rows - 1) * g.rowSpacing) / rows
+        if kw > 0 { l.geometry.keyWidth = kw }
+        if kh > 0 { l.geometry.keyHeight = kh }
+        return l
+    }
+
     var activeLayoutID: UUID { layout.id }
 
     /// Show another layout, in place: the keyboard keeps its top-left corner
@@ -1015,6 +1064,15 @@ class ViewController: NSViewController {
     }
 
     func switchToNextLayout() {
+        // 平板式的中/英切换：九宫格 ↔ 26 键直接互切，不经过其它布局。
+        if isNineKeyLayout {
+            switchLayout(to: KeyboardLayout.standardMultilingualID)
+            return
+        }
+        if isQwertyPairLayout {
+            switchLayout(to: KeyboardLayout.nineKeyID)
+            return
+        }
         switchLayout(to: KeyboardLayout.next(after: layout.id, in: layoutStore.loadAll()).id)
     }
 
@@ -1101,12 +1159,15 @@ class ViewController: NSViewController {
     /// A row's width as its keys are laid out (`placements(inRow:)`): ↑ over
     /// ↓, half-height keys sharing a place, count once.
     private func rowPixelWidth(_ row: Int) -> CGFloat {
-        let end = layout.placements(inRow: row).map { $0.x + $0.width }.max() ?? 0
+        let end = drawLayout.placements(inRow: row).map { $0.x + $0.width }.max() ?? 0
         return CGFloat(end) * scale
     }
 
     private var keyboardSize: NSSize {
-        let contentW = layout.rows.indices.map { rowPixelWidth($0) }.max() ?? 0
+        // 九宫格 fills the 26-key layout's window: the two share one size, so
+        // the 中/英 switch never resizes or moves the keyboard.
+        if isNineKeyLayout { return sharedQwertySize }
+        let contentW = drawLayout.rows.indices.map { rowPixelWidth($0) }.max() ?? 0
         let w = contentW + padding * 2
         let statusBarH = AppConfig.useCustomTitleBar ? customStatusBarHeight : 0
         let h = CGFloat(allRows.count) * (keyHeight + rowSpacing) - rowSpacing + padding * 2 + dragBarHeight + statusBarH
@@ -1423,7 +1484,7 @@ class ViewController: NSViewController {
 
             // Where each key stands — at the left, centred or stretched, as
             // the layout says (`placements(inRow:)`, shared with the editor).
-            let places = layout.placements(inRow: rowIndex)
+            let places = drawLayout.placements(inRow: rowIndex)
 
             for (keyIndex, key) in row.enumerated() {
                 let x = padding + CGFloat(places[keyIndex].x) * scale
@@ -1678,6 +1739,17 @@ class ViewController: NSViewController {
         }
 
         if key == "LangSwitch" {
+            // 平板式的中/英切换：九宫格 ⇄ 26 键英文，窗口大小不变。其它布局
+            // 保留原来的系统输入源切换。
+            if isNineKeyLayout {
+                InputSourceSwitcher.selectEnglishLayout()
+                switchLayout(to: KeyboardLayout.standardMultilingualID)
+                return true
+            }
+            if isQwertyPairLayout {
+                switchLayout(to: KeyboardLayout.nineKeyID)
+                return true
+            }
             InputSourceSwitcher.selectNext()
             refreshForCurrentLayout()
             return true
@@ -2428,6 +2500,9 @@ class ViewController: NSViewController {
 
     /// Show the flag of the current keyboard layout.
     private func updateLangFlag() {
+        // 九宫格's language key keeps its globe glyph: there it switches the
+        // keyboard 中 ⇄ 英, not the system input source.
+        guard !isNineKeyLayout else { return }
         let source = InputSourceSwitcher.currentSource()
         for button in langSwitchButtons {
             // The glyph is replaced rather than the button's image or title:
