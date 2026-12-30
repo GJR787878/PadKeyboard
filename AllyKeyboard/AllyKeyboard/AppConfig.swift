@@ -107,8 +107,8 @@ enum AppConfig {
 
         var displayName: String {
             switch self {
-            case .darkCustom: return "Dark (custom)"
-            case .darkSystem: return "Dark (system)"
+            case .darkCustom: return "深色（自定义）"
+            case .darkSystem: return "深色（跟随系统）"
             }
         }
     }

@@ -74,6 +74,26 @@ enum InputSourceSwitcher {
         return primaryLanguage(source)
     }
 
+    /// Switch to the plain ABC (or US) keyboard layout, so that text the
+    /// keyboard inserts itself — a 九宫格 candidate — is not swallowed by a
+    /// composing system IME. Used when the 九宫格 layout commits a word.
+    @discardableResult
+    static func selectEnglishLayout() -> Bool {
+        for id in ["com.apple.keylayout.ABC", "com.apple.keylayout.US"] {
+            guard let source = inputSource(withID: id) else { continue }
+            if !boolProperty(source, kTISPropertyInputSourceIsEnabled) { TISEnableInputSource(source) }
+            if TISSelectInputSource(source) == noErr { return true }
+        }
+        return false
+    }
+
+    private static func inputSource(withID id: String) -> TISInputSource? {
+        let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
+        guard let cf = TISCreateInputSourceList(filter, true)?.takeRetainedValue(),
+              let list = cf as? [TISInputSource] else { return nil }
+        return list.first
+    }
+
     /// True when the active input source is a composing input method — Chinese
     /// Pinyin/Wubi, Japanese, Korean — rather than a direct keyboard layout.
     ///

@@ -66,6 +66,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Request Accessibility permission needed for CGEvent key simulation.
         KeySender.requestAccessibilityIfNeeded()
+        // A key pressed without the permission lights up and types nothing:
+        // take the user straight to the switch instead of failing silently.
+        KeySender.onUntrusted = { KeySender.openAccessibilitySettings() }
+        // Load the 九宫格 dictionary off the main thread so the first digit of
+        // the first word does not wait for it.
+        DispatchQueue.global(qos: .utility).async { _ = T9Engine.shared }
         // Let go of a modifier left held down by anyone — see the guard itself.
         KeySender.startStuckModifierGuard()
 
@@ -340,11 +346,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// The context menu shown on right-click (keyboard body / drag bar), matching the menu bar.
     func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Show / Hide Keyboard", action: #selector(togglePanel), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "显示 / 隐藏键盘", action: #selector(togglePanel), keyEquivalent: "").target = self
         menu.addItem(layoutMenuItem())
-        menu.addItem(withTitle: "Settings\u{2026}", action: #selector(openSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit AllyKeyboard", action: #selector(quitApp), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "退出 PadKeyboard", action: #selector(quitApp), keyEquivalent: "").target = self
         return menu
     }
 
@@ -353,7 +359,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// "Layout ▸", in every menu the app has: switching back to Standard must
     /// never depend on a key the current layout may not have.
     func layoutMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Layout", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: "布局", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         guard let vc = keyboardViewController() else { item.submenu = sub; return item }
         for layout in vc.layoutStore.loadAll() {
@@ -364,13 +370,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             sub.addItem(entry)
         }
         sub.addItem(.separator())
-        sub.addItem(withTitle: "Edit Layouts\u{2026}", action: #selector(openLayoutEditor), keyEquivalent: "").target = self
-        sub.addItem(withTitle: "Duplicate Current Layout", action: #selector(duplicateLayout), keyEquivalent: "").target = self
+        sub.addItem(withTitle: "编辑布局…", action: #selector(openLayoutEditor), keyEquivalent: "").target = self
+        sub.addItem(withTitle: "复制当前布局", action: #selector(duplicateLayout), keyEquivalent: "").target = self
         sub.addItem(.separator())
-        sub.addItem(withTitle: "Open Layouts Folder", action: #selector(openLayoutsFolder), keyEquivalent: "").target = self
-        sub.addItem(withTitle: "Reload Layouts", action: #selector(reloadLayouts), keyEquivalent: "").target = self
+        sub.addItem(withTitle: "打开布局文件夹", action: #selector(openLayoutsFolder), keyEquivalent: "").target = self
+        sub.addItem(withTitle: "重新载入布局", action: #selector(reloadLayouts), keyEquivalent: "").target = self
         if vc.activeLayoutIsEditedBuiltIn {
-            sub.addItem(withTitle: "Reset \(vc.activeLayoutName) to Factory", action: #selector(resetLayout),
+            sub.addItem(withTitle: "把「\(vc.activeLayoutName)」恢复为出厂布局", action: #selector(resetLayout),
                         keyEquivalent: "").target = self
         }
         item.submenu = sub
@@ -445,9 +451,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // Right click (or click-hold) on the Dock icon shows this menu.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Show / Hide Keyboard", action: #selector(togglePanel), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "显示 / 隐藏键盘", action: #selector(togglePanel), keyEquivalent: "").target = self
         menu.addItem(layoutMenuItem())
-        menu.addItem(withTitle: "Settings\u{2026}", action: #selector(openSettings), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "").target = self
         return menu
     }
 
@@ -580,11 +586,11 @@ final class StatusBarController {
             || (event?.modifierFlags.contains(.control) ?? false)
         if rightClick {
             menu.removeAllItems()
-            menu.addItem(withTitle: "Show / Hide Keyboard", action: #selector(toggle), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "显示 / 隐藏键盘", action: #selector(toggle), keyEquivalent: "").target = self
             if let layouts = layoutMenuItem() { menu.addItem(layouts) }
-            menu.addItem(withTitle: "Settings\u{2026}", action: #selector(openSettingsItem), keyEquivalent: ",").target = self
+            menu.addItem(withTitle: "设置…", action: #selector(openSettingsItem), keyEquivalent: ",").target = self
             menu.addItem(.separator())
-            menu.addItem(withTitle: "Quit AllyKeyboard", action: #selector(quit), keyEquivalent: "q").target = self
+            menu.addItem(withTitle: "退出 PadKeyboard", action: #selector(quit), keyEquivalent: "q").target = self
             item.menu = menu
             item.button?.performClick(nil)   // pops the menu at the item
             item.menu = nil                  // keep left click as an action, not a menu

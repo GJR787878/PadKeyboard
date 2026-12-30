@@ -72,17 +72,20 @@ final class KeyboardLayoutTests: XCTestCase {
                 }
                 return nil
             }
-            XCTAssertEqual(start(.arrowUp)!, start(.arrowDown)!, accuracy: 1e-9, "\(layout.name): ↑ is not above ↓")
+            // Layouts without arrows (the 九宫格) have nothing to check here.
+            if let up = start(.arrowUp), let down = start(.arrowDown) {
+                XCTAssertEqual(up, down, accuracy: 1e-9, "\(layout.name): ↑ is not above ↓")
+            }
         }
     }
 
     func testBuiltInsHaveFixedIDsAndNoProblems() {
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.id),
                        [KeyboardLayout.standardID, KeyboardLayout.standardMultilingualID, KeyboardLayout.extendedID,
-                        KeyboardLayout.accessibilityKeyboardID])
+                        KeyboardLayout.accessibilityKeyboardID, KeyboardLayout.nineKeyID])
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.name),
-                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard"])
-        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 4)
+                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格"])
+        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 5)
         for layout in KeyboardLayout.builtIns { XCTAssertEqual(layout.problems, [], layout.name) }
     }
 

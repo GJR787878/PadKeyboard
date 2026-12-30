@@ -180,7 +180,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
                               styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
-        window.title = "AllyKeyboard Settings"
+        window.title = "PadKeyboard 设置"
         window.isReleasedWhenClosed = false
         window.level = AppConfig.Levels.window   // an ordinary window, under the keyboard
         super.init(window: window)
@@ -256,7 +256,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let tabView = NSTabView(frame: content.bounds)
         tabView.autoresizingMask = [.width, .height]
         let general = NSTabViewItem(identifier: "general")
-        general.label = "General"
+        general.label = "通用"
         general.view = makeGeneralView(currentPercent: currentPercent,
                                        currentStartCollapsed: currentStartCollapsed,
                                        currentAutoShowOnTextFocus: currentAutoShowOnTextFocus,
@@ -267,7 +267,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                        currentTheme: currentTheme)
 
         let bars = NSTabViewItem(identifier: "bars")
-        bars.label = "Bars"
+        bars.label = "工具栏"
         bars.view = makeBarsView(topBarShow: currentTopBarShow,
                                  topBarHeight: currentTopBarHeight,
                                  bottomBarShow: currentBottomBarShow,
@@ -276,7 +276,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                  dragCooldownMs: currentDragCooldownMs)
 
         let suggestions = NSTabViewItem(identifier: "suggestions")
-        suggestions.label = "Suggestions"
+        suggestions.label = "联想"
         suggestions.view = makeSuggestionsView(current: currentShowSuggestions,
                                                savedPhrases: currentSavedPhrases,
                                                learnWords: currentLearnWords,
@@ -284,7 +284,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                                learnedWords: currentLearnedWords)
 
         let launcher = NSTabViewItem(identifier: "launcher")
-        launcher.label = "Launcher"
+        launcher.label = "悬浮按钮"
         launcher.view = makeLauncherView(width: currentLauncherWidth, opacity: currentLauncherOpacity)
 
         let apps = NSTabViewItem(identifier: "apps")
@@ -292,7 +292,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         // `System.ShowApplicationSwitcher` is "App Switcher" in English and
         // "переключатель программ" in Russian. Worth borrowing rather than
         // inventing — the user already knows the thing by that name.
-        apps.label = "App Switcher"
+        apps.label = "应用切换"
         apps.view = makeAppsView(iconSize: currentAppPanelIcon,
                                  opacity: currentAppPanelOpacity,
                                  hidden: currentAppPanelHidden,
@@ -304,11 +304,11 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                  edgeSpacing: currentAppPanelEdgeSpacing)
 
         let animation = NSTabViewItem(identifier: "animation")
-        animation.label = "Animation"
+        animation.label = "动画"
         animation.view = makeAnimationView(slide: currentShowHideSlide, fade: currentShowHideFade)
 
         let about = NSTabViewItem(identifier: "about")
-        about.label = "About"
+        about.label = "关于"
         about.view = makeAboutView()
 
         // Each pane was laid out for a 340-point window, with positions measured
@@ -509,7 +509,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         }
 
         let (iconSlider, iconField, iconRow) = numeric(
-            iconSize, Settings.appPanelIconRange, "pt",
+            iconSize, Settings.appPanelIconRange, "点",
             slider: #selector(appIconSliderChanged(_:)), field: #selector(appIconFieldChanged(_:)),
             minus: #selector(appIconMinus), plus: #selector(appIconPlus))
         appIconSlider = iconSlider; appIconField = iconField
@@ -521,36 +521,36 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         appOpacitySlider = opacitySl; appOpacityValue = opacityFl
 
         let (hideSl, hideFl, hideRow) = numeric(
-            autoHide, Settings.appPanelAutoHideRange, "s",
+            autoHide, Settings.appPanelAutoHideRange, "秒",
             slider: #selector(appAutoHideSliderChanged(_:)), field: #selector(appAutoHideFieldChanged(_:)),
             minus: #selector(appAutoHideMinus), plus: #selector(appAutoHidePlus))
         appAutoHideSlider = hideSl; appAutoHideValue = hideFl
 
         let (widthSl, widthFl, widthRow) = numeric(
-            outlineWidth, Settings.appPanelOutlineWidthRange, "pt",
+            outlineWidth, Settings.appPanelOutlineWidthRange, "点",
             slider: #selector(appOutlineWidthChanged(_:)), field: #selector(appOutlineWidthFieldChanged(_:)),
             minus: #selector(appOutlineWidthMinus), plus: #selector(appOutlineWidthPlus))
         appOutlineWidthSlider = widthSl; appOutlineWidthValue = widthFl
 
         let (gapSl, gapFl, gapRow) = numeric(
-            outlineGap, Settings.appPanelOutlineGapRange, "pt",
+            outlineGap, Settings.appPanelOutlineGapRange, "点",
             slider: #selector(appOutlineGapChanged(_:)), field: #selector(appOutlineGapFieldChanged(_:)),
             minus: #selector(appOutlineGapMinus), plus: #selector(appOutlineGapPlus))
         appOutlineGapSlider = gapSl; appOutlineGapValue = gapFl
 
         let (spacingSl, spacingFl, spacingRow) = numeric(
-            iconSpacing, Settings.appPanelIconSpacingRange, "pt",
+            iconSpacing, Settings.appPanelIconSpacingRange, "点",
             slider: #selector(appIconSpacingChanged(_:)), field: #selector(appIconSpacingFieldChanged(_:)),
             minus: #selector(appIconSpacingMinus), plus: #selector(appIconSpacingPlus))
         appIconSpacingSlider = spacingSl; appIconSpacingValue = spacingFl
 
         let (edgeSl, edgeFl, edgeRow) = numeric(
-            edgeSpacing, Settings.appPanelEdgeSpacingRange, "pt",
+            edgeSpacing, Settings.appPanelEdgeSpacingRange, "点",
             slider: #selector(appEdgeSpacingChanged(_:)), field: #selector(appEdgeSpacingFieldChanged(_:)),
             minus: #selector(appEdgeSpacingMinus), plus: #selector(appEdgeSpacingPlus))
         appEdgeSpacingSlider = edgeSl; appEdgeSpacingValue = edgeFl
 
-        let zoomBox = NSButton(checkboxWithTitle: "Grow icons under the pointer",
+        let zoomBox = NSButton(checkboxWithTitle: "鼠标指向图标时放大",
                                target: self, action: #selector(appHoverZoomToggled(_:)))
         zoomBox.state = hoverZoom ? .on : .off
 
@@ -558,20 +558,20 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         appHiddenView = text
 
         return pane([
-            .setting("Icon size", iconRow),
-            .setting("Space between icons", spacingRow),
-            .setting("Space around icons", edgeRow),
-            .setting("Background opacity", opacityRow),
-            .setting("Close by itself after", hideRow),
-            .note("Zero leaves the panel open until you dismiss it."),
+            .setting("图标大小", iconRow),
+            .setting("图标间距", spacingRow),
+            .setting("边缘留白", edgeRow),
+            .setting("背景不透明度", opacityRow),
+            .setting("自动收起", hideRow),
+            .note("0 表示不自动收起，需要手动关闭。"),
             .gap,
-            .setting("Outline thickness", widthRow),
-            .setting("Outline distance", gapRow),
-            .note("The white outline marks the icon the pointer is on. Zero draws none."),
+            .setting("描边粗细", widthRow),
+            .setting("描边距离", gapRow),
+            .note("白色描边标记当前指向的图标，0 表示不画描边。"),
             .wide(zoomBox),
             .gap,
-            .tall("Never show", scroll),
-            .note("One application name per line."),
+            .tall("从不显示的应用", scroll),
+            .note("每行一个应用名称。"),
         ])
     }
 
@@ -667,13 +667,13 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let name = NSTextField(labelWithString: "PadKeyboard")
         name.font = .systemFont(ofSize: 18, weight: .semibold)
 
-        let ver = NSTextField(labelWithString: "Version \(version)" + (build.isEmpty ? "" : " (\(build))"))
+        let ver = NSTextField(labelWithString: "版本 \(version)" + (build.isEmpty ? "" : "（\(build)）"))
         ver.textColor = .secondaryLabelColor
 
-        let desc = NSTextField(labelWithString: "Floating on-screen keyboard · Chinese IME ready · based on AllyKeyboard (MIT)")
+        let desc = NSTextField(labelWithString: "悬浮屏幕键盘 · 九宫格中文输入 · 基于 AllyKeyboard（MIT）")
         desc.textColor = .secondaryLabelColor
 
-        let link = NSButton(title: "View on GitHub", target: self, action: #selector(openRepo))
+        let link = NSButton(title: "在 GitHub 上查看", target: self, action: #selector(openRepo))
         link.bezelStyle = .rounded
 
         let stack = NSStackView(views: [icon, name, ver, desc, link])
@@ -702,27 +702,27 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                  currentHideFromCapture: Bool, currentFadeDuringVideo: Bool,
                                  currentFadeWhenIdle: Bool, currentIdleFadeMinutes: Int,
                                  currentTheme: String) -> NSView {
-        let loginCheck = NSButton(checkboxWithTitle: "Launch at login (starts hidden)",
+        let loginCheck = NSButton(checkboxWithTitle: "开机自动启动（启动时隐藏键盘）",
                                   target: self, action: #selector(loginToggled(_:)))
         loginCheck.state = LoginItem.isEnabled ? .on : .off
 
-        let collapsedCheck = NSButton(checkboxWithTitle: "Launch collapsed (keyboard hidden)",
+        let collapsedCheck = NSButton(checkboxWithTitle: "启动后收起（不显示键盘）",
                                       target: self, action: #selector(startCollapsedToggled(_:)))
         collapsedCheck.state = currentStartCollapsed ? .on : .off
 
-        let autoShowCheck = NSButton(checkboxWithTitle: "Show when a text field is focused",
+        let autoShowCheck = NSButton(checkboxWithTitle: "点到输入框时自动弹出",
                                      target: self, action: #selector(autoShowOnTextFocusToggled(_:)))
         autoShowCheck.state = currentAutoShowOnTextFocus ? .on : .off
 
-        let captureCheck = NSButton(checkboxWithTitle: "Hide from screenshots and screen recordings",
+        let captureCheck = NSButton(checkboxWithTitle: "截图和录屏中隐藏",
                                     target: self, action: #selector(hideFromCaptureToggled(_:)))
         captureCheck.state = currentHideFromCapture ? .on : .off
 
-        let videoCheck = NSButton(checkboxWithTitle: "Fade during full-screen video",
+        let videoCheck = NSButton(checkboxWithTitle: "全屏播放视频时变淡",
                                   target: self, action: #selector(fadeDuringVideoToggled(_:)))
         videoCheck.state = currentFadeDuringVideo ? .on : .off
 
-        let idleCheck = NSButton(checkboxWithTitle: "Fade when inactive",
+        let idleCheck = NSButton(checkboxWithTitle: "无操作时变淡",
                                  target: self, action: #selector(fadeWhenIdleToggled(_:)))
         idleCheck.state = currentFadeWhenIdle ? .on : .off
         idleMinutesField = numberField(value: currentIdleFadeMinutes, range: Settings.idleFadeMinutesRange,
@@ -752,51 +752,45 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         themePopup.action = #selector(themeChanged(_:))
 
         return pane([
-            .setting("Startup", loginCheck),
+            .setting("启动", loginCheck),
             .wide(collapsedCheck),
             .wide(autoShowCheck),
-            .note("Brings the keyboard up by itself when the focused element is a text field, "
-                  + "and hides it again when the field loses focus — like a tablet's floating "
-                  + "keyboard. Requires Accessibility access. Off by default, because the system "
-                  + "on-screen keyboard also rises on touch."),
+            .note("焦点进入文本框时自动升起键盘，离开时自动收起——像平板上的悬浮键盘。"
+                  + "需要辅助功能权限。默认关闭，因为系统自带的屏幕键盘也会在触摸时弹出。"),
             .gap,
-            .setting("Screenshots", captureCheck),
-            .note("The keyboard stays on screen but is left out of every capture, "
-                  + "screen sharing included. Turn it off to photograph the keyboard."),
+            .setting("截图", captureCheck),
+            .note("键盘照常显示，但不会出现在截图、录屏和屏幕共享里。关闭后即可截下键盘。"),
             .gap,
-            .setting("Fading", idleCheck),
-            .setting("Inactive after", stepperRow(field: idleMinutesField, unit: "min",
+            .setting("淡出", idleCheck),
+            .setting("无操作多久后", stepperRow(field: idleMinutesField, unit: "分钟",
                                                   minus: #selector(idleMinutesMinus),
                                                   plus: #selector(idleMinutesPlus))),
-            .note("The keyboard and the launcher fade almost away when the pointer has "
-                  + "not moved for this long. Moving it brings them back at once."),
+            .note("鼠标这么久不动后，键盘和悬浮按钮会变淡到几乎看不见；动一下鼠标立刻恢复。"),
             .wide(videoCheck),
-            .note("While a film plays full screen, the keyboard and the launcher fade "
-                  + "almost away. Point at them to bring them back; they fade again "
-                  + "30 seconds later."),
+            .note("全屏播放视频时，键盘和悬浮按钮会变淡；指向它们会恢复，30 秒后再次变淡。"),
             .gap,
-            .setting("Keyboard size", stepperRow(field: percentField, unit: "%",
+            .setting("键盘大小", stepperRow(field: percentField, unit: "%",
                                                  minus: #selector(minusTapped),
                                                  plus: #selector(plusTapped))),
-            .setting("Theme", themePopup),
+            .setting("主题", themePopup),
         ])
     }
 
     private func makeBarsView(topBarShow: Bool, topBarHeight: Int, bottomBarShow: Bool, bottomBarHeight: Int,
                               dragToMove: Bool, dragCooldownMs: Int) -> NSView {
-        let topShowCheck = NSButton(checkboxWithTitle: "Show top bar",
+        let topShowCheck = NSButton(checkboxWithTitle: "显示顶栏",
                                     target: self, action: #selector(topShowToggled(_:)))
         topShowCheck.state = topBarShow ? .on : .off
         topBarField = makeBarField(value: topBarHeight, range: Settings.topBarHeightRange,
                                    action: #selector(topBarFieldChanged(_:)))
 
-        let showCheck = NSButton(checkboxWithTitle: "Show bottom bar",
+        let showCheck = NSButton(checkboxWithTitle: "显示底栏",
                                  target: self, action: #selector(bottomShowToggled(_:)))
         showCheck.state = bottomBarShow ? .on : .off
         bottomBarField = makeBarField(value: bottomBarHeight, range: Settings.bottomBarHeightRange,
                                       action: #selector(bottomBarFieldChanged(_:)))
 
-        let dragCheck = NSButton(checkboxWithTitle: "Move keyboard by dragging keys",
+        let dragCheck = NSButton(checkboxWithTitle: "拖动按键移动键盘",
                                  target: self, action: #selector(dragToMoveToggled(_:)))
         dragCheck.state = dragToMove ? .on : .off
 
@@ -812,14 +806,14 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         cooldownField.action = #selector(cooldownChanged(_:))
         cooldownField.translatesAutoresizingMaskIntoConstraints = false
         cooldownField.widthAnchor.constraint(equalToConstant: 62).isActive = true
-        let cdUnit = NSTextField(labelWithString: "ms")
+        let cdUnit = NSTextField(labelWithString: "毫秒")
         let cdStack = NSStackView(views: [cooldownField, cdUnit])
         cdStack.orientation = .horizontal
         cdStack.spacing = 8
 
-        let cooldownNote = "After you drag the keyboard by a key, key presses are ignored for this "
-            + "long. A head tracker ends a drag with a click at the release point — this delay "
-            + "prevents that click from typing a stray character. 0 disables it."
+        let cooldownTitle = "拖动冷却"
+        let cooldownNote = "用按键把键盘拖走之后，这段时间内忽略按键，防止松手时的点击误打出字符。"
+            + "0 表示不启用。"
 
         // The cooldown row belongs to drag-to-move and is hidden with it. Whole
         // grid rows are hidden, not the views inside them, so nothing leaves a
@@ -827,20 +821,20 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         var rows: [NSGridRow] = []
         let view = pane([
             .wide(topShowCheck),
-            .setting("Top bar height", stepperRow(field: topBarField, unit: "pt",
+            .setting("顶栏高度", stepperRow(field: topBarField, unit: "点",
                                                   minus: #selector(topBarMinusTapped),
                                                   plus: #selector(topBarPlusTapped))),
             .gap,
             .wide(showCheck),
-            .setting("Bottom bar height", stepperRow(field: bottomBarField, unit: "pt",
+            .setting("底栏高度", stepperRow(field: bottomBarField, unit: "点",
                                                      minus: #selector(bottomBarMinusTapped),
                                                      plus: #selector(bottomBarPlusTapped))),
             .gap,
             .wide(dragCheck),
-            .setting("Drag cooldown", cdStack),
+            .setting(cooldownTitle, cdStack),
             .note(cooldownNote),
         ], keep: { title, row in
-            if title == "Drag cooldown" || title == cooldownNote { rows.append(row) }
+            if title == cooldownTitle || title == cooldownNote { rows.append(row) }
         })
         cooldownRows = rows
         cooldownRows.forEach { $0.isHidden = !dragToMove }
@@ -866,15 +860,14 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     /// checklist — one, the other, both, or none for no animation at all.
     private func makeAnimationView(slide: Bool, fade: Bool) -> NSView {
         let intro = NSTextField(wrappingLabelWithString:
-            "Animates the keyboard as it appears and hides: when you open it from "
-            + "the launcher or the menu bar, and when you collapse it. "
-            + "Choose one effect or combine both.")
+            "键盘显示和隐藏时的动画：从悬浮按钮或菜单栏打开、收起键盘时播放。"
+            + "可选一种效果，也可以两种都选。")
         intro.preferredMaxLayoutWidth = 380
 
-        let slideCheck = NSButton(checkboxWithTitle: "Slide up from the bottom",
+        let slideCheck = NSButton(checkboxWithTitle: "从底部滑入",
                                   target: self, action: #selector(showHideSlideToggled(_:)))
         slideCheck.state = slide ? .on : .off
-        let fadeCheck = NSButton(checkboxWithTitle: "Fade in and out",
+        let fadeCheck = NSButton(checkboxWithTitle: "淡入淡出",
                                  target: self, action: #selector(showHideFadeToggled(_:)))
         fadeCheck.state = fade ? .on : .off
         let effects = NSStackView(views: [slideCheck, fadeCheck])
@@ -885,28 +878,27 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         return pane([
             .wide(intro),
             .gap,
-            .tall("Effects", effects),
-            .note("With none checked, the keyboard appears and hides at once. "
-                  + "With Reduce Motion on in macOS, the slide is left out."),
+            .tall("效果", effects),
+            .note("都不勾选时，键盘直接出现和消失。系统开启「减弱动态效果」时不播放滑动。"),
         ])
     }
 
     private func makeSuggestionsView(current: Bool, savedPhrases: [String],
                                      learnWords: Bool, spaceAfter: Bool,
                                      learnedWords: [String]) -> NSView {
-        let check = NSButton(checkboxWithTitle: "Show suggestions while typing",
+        let check = NSButton(checkboxWithTitle: "打字时显示联想词",
                              target: self, action: #selector(suggestionsToggled(_:)))
         check.state = current ? .on : .off
-        let spaceCheck = NSButton(checkboxWithTitle: "Add a space after a picked suggestion",
+        let spaceCheck = NSButton(checkboxWithTitle: "选中联想词后自动加空格",
                                   target: self, action: #selector(spaceAfterToggled(_:)))
         spaceCheck.state = spaceAfter ? .on : .off
-        let learnCheck = NSButton(checkboxWithTitle: "Learn the words you type",
+        let learnCheck = NSButton(checkboxWithTitle: "学习你输入过的词",
                                   target: self, action: #selector(learnWordsToggled(_:)))
         learnCheck.state = learnWords ? .on : .off
-        let nextCheck = NSButton(checkboxWithTitle: "Suggest the next word",
+        let nextCheck = NSButton(checkboxWithTitle: "联想下一个词",
                                  target: self, action: #selector(nextWordToggled(_:)))
         nextCheck.state = (keyboard?.currentSuggestNextWord ?? true) ? .on : .off
-        let forgetPairs = NSButton(title: "Forget Word Pairs\u{2026}", target: self, action: #selector(forgetWordPairs))
+        let forgetPairs = NSButton(title: "清除词组联想…", target: self, action: #selector(forgetWordPairs))
         forgetPairs.bezelStyle = .rounded
         pairCountLabel.stringValue = Self.pairCountText(keyboard?.learnedPairCount ?? 0)
         pairCountLabel.textColor = .secondaryLabelColor
@@ -918,27 +910,22 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         return pane([
             .wide(check),
             .wide(spaceCheck),
-            .note("With it on, punctuation ( . , ! ? : ; ), Enter or Tab typed next takes "
-                  + "the space back. Off, the word stays open: type on, or end it yourself."),
+            .note("开启后，接着输入的标点（. , ! ? : ;）、回车或 Tab 会自动收回那个空格；"
+                  + "关闭则词保持未结束，需要自己继续输入或收尾。"),
             .wide(learnCheck),
             .wide(nextCheck),
-            .note("After a word and a space, before a letter of the next is typed, the "
-                  + "words you usually write after it — pick one, then the next, to finish "
-                  + "a phrase you use often. A pair is offered after two uses, and fades "
-                  + "when you stop using it. Not across the end of a sentence, nor from a "
-                  + "password field."),
+            .note("打完一个词和空格后、下一个词还没开始输入时，优先显示你常接在它后面的词——"
+                  + "可以接着选下去，凑成常用短语。一个组合用到两次后才会出现，不用了会慢慢消失；"
+                  + "句末和密码框里不会出现。"),
             .wide(pairsRow),
             .gap,
-            .tall("Learned words", wordsScroll),
-            .note("Words you use often come first in suggestions, from the first letter. "
-                  + "New words and words with a hyphen appear after two uses, dictionary "
-                  + "words after three; ones you stop using fade out. Nothing typed into "
-                  + "a password field is kept. One per line: delete a word to forget it, "
-                  + "add one to keep it; changes apply when you leave the list."),
+            .tall("已学会的词", wordsScroll),
+            .note("你常用的词会在候选里排前面。新词和带连字符的词用两次后收录，词典里有的词三次；"
+                  + "不用的会淡出。密码框里输入的内容不会记录。每行一个词：删掉一行即忘记它，"
+                  + "加一行即保留它；离开列表后生效。"),
             .gap,
-            .note("Phrases now belong to each phrases key, so several keys can hold "
-                  + "different lists: Layout \u{25B8} Edit Layouts\u{2026}, select the key, "
-                  + "Edit Key\u{2026}. A key with no list of its own shows the one kept here before."),
+            .note("短语现在属于各个「短语键」，可以给不同按键设不同列表：布局 ▸ 编辑布局…，"
+                  + "选中按键 →「编辑按键…」。没有自己列表的按键沿用以前保存在这里的列表。"),
         ])
     }
 
@@ -958,15 +945,15 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                                  target: self, action: #selector(opacitySliderChanged(_:)))
 
         return pane([
-            .setting("Launcher width", sliderWithSteppers(slider: widthSlider, field: widthField,
-                                                          unit: "pt",
+            .setting("悬浮按钮大小", sliderWithSteppers(slider: widthSlider, field: widthField,
+                                                          unit: "点",
                                                           minus: #selector(widthMinusTapped),
                                                           plus: #selector(widthPlusTapped))),
-            .setting("Opacity", sliderWithSteppers(slider: opacitySlider, field: opacityValue,
+            .setting("不透明度", sliderWithSteppers(slider: opacitySlider, field: opacityValue,
                                                    unit: "%",
                                                    minus: #selector(opacityMinusTapped),
                                                    plus: #selector(opacityPlusTapped))),
-            .note("The small floating button that brings the keyboard back."),
+            .note("键盘隐藏时的小悬浮按钮，点它把键盘叫回来。"),
         ])
     }
 
@@ -1128,7 +1115,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     private let pairCountLabel = NSTextField(labelWithString: "")
 
     private static func pairCountText(_ n: Int) -> String {
-        n == 1 ? "1 pair learned" : "\(n) pairs learned"
+        "已学会 \(n) 个词组"
     }
 
     @objc private func nextWordToggled(_ sender: NSButton) {
@@ -1137,10 +1124,10 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
     @objc private func forgetWordPairs() {
         let alert = NSAlert()
-        alert.messageText = "Forget every word pair learned?"
-        alert.informativeText = "Next-word suggestions start again from nothing. This cannot be undone."
-        alert.addButton(withTitle: "Forget")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = "清除已学会的全部词组？"
+        alert.informativeText = "下一个词的联想会从头开始学习，且无法恢复。"
+        alert.addButton(withTitle: "清除")
+        alert.addButton(withTitle: "取消")
         guard let window else { return }
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn, let self else { return }

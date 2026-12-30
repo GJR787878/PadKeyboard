@@ -172,11 +172,37 @@ enum KeySender {
 
     private static let eventSource = CGEventSource(stateID: .hidSystemState)
 
+    /// Called (on the main queue) when a key tries to type while the app is not
+    /// yet trusted under Accessibility. The app points the user at the switch.
+    static var onUntrusted: (() -> Void)?
+    private static var lastUntrustedNotice = Date.distantPast
+
+    /// Opens the Accessibility pane of System Settings, where PadKeyboard's
+    /// switch lives. macOS 13+ moved it into Privacy & Security.
+    static func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// Where a finished event goes: to whatever application is active, which is
     /// right because this one never is — the keyboard is a non-activating panel
     /// on purpose, so that a key press does not take focus from the document
     /// being typed into.
+    ///
+    /// Without Accessibility trust macOS drops the event on the floor — the key
+    /// lights up and nothing is typed — so say so instead of failing silently.
     private static func deliver(_ event: CGEvent?) {
+        guard AXIsProcessTrusted() else {
+            if Date().timeIntervalSince(lastUntrustedNotice) > 2.5 {
+                lastUntrustedNotice = Date()
+                DispatchQueue.main.async {
+                    onUntrusted?()
+                    requestAccessibilityIfNeeded()
+                }
+            }
+            return
+        }
         event?.post(tap: .cghidEventTap)
     }
 

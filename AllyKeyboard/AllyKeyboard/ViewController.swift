@@ -4,6 +4,7 @@
 //
 
 import Cocoa
+import ApplicationServices
 import AllyKeyboardCore
 
 extension NSColor {
@@ -58,6 +59,8 @@ extension NSColor {
 /// An NSButton that shows a pointing-hand cursor on hover.
 final class PointerButton: NSButton {
     private var tracking: NSTrackingArea?
+    override init(frame frameRect: NSRect) { super.init(frame: frameRect); installDirectTouchTap() }
+    required init?(coder: NSCoder) { super.init(coder: coder); installDirectTouchTap() }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking = tracking { removeTrackingArea(tracking) }
@@ -75,15 +78,33 @@ final class CustomStatusBar: NSView {
 
     private let titleIcon   = NSImageView()
     private let minimizeBtn = PointerButton()
+    /// Shown while the app is not yet allowed under Accessibility — the keys
+    /// would light up but type nothing. Tapping it opens the exact pane of
+    /// System Settings where the switch is.
+    private let permissionBtn = PointerButton()
+    private var permissionTimer: Timer?
+    private var touchDragger: TouchWindowDragger?
 
     override init(frame: NSRect) { super.init(frame: frame); setup() }
     required init?(coder: NSCoder) { super.init(coder: coder); setup() }
+    deinit { permissionTimer?.invalidate() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { permissionTimer?.invalidate(); permissionTimer = nil }
+    }
 
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
         setupTitle()
         setupMinimizeButton()
+        setupPermissionButton()
+        touchDragger = TouchWindowDragger(view: self)
+        touchDragger?.install()
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refreshPermission() }
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
+        refreshPermission()
         var constraints: [NSLayoutConstraint] = [
             titleIcon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             titleIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -92,6 +113,9 @@ final class CustomStatusBar: NSView {
             minimizeBtn.widthAnchor.constraint(equalTo: minimizeBtn.heightAnchor, multiplier: 3),
             minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             minimizeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            permissionBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
+            permissionBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -8),
         ]
         // Keep the glyph's aspect ratio (3-row keyboard is wider than tall).
         if let image = titleIcon.image, image.size.height > 0 {
@@ -127,6 +151,30 @@ final class CustomStatusBar: NSView {
 
     @objc private func minimizeTapped() { (NSApp.delegate as? AppDelegate)?.hideKeyboard() }
 
+    private func setupPermissionButton() {
+        permissionBtn.isBordered             = false
+        permissionBtn.wantsLayer             = true
+        permissionBtn.layer?.cornerRadius    = 6
+        permissionBtn.layer?.backgroundColor = NSColor.systemRed.cgColor
+        permissionBtn.layer?.masksToBounds   = true
+        permissionBtn.translatesAutoresizingMaskIntoConstraints = false
+        permissionBtn.title = "⚠ 需开启辅助功能"
+        permissionBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        permissionBtn.contentTintColor = .white
+        permissionBtn.target = self
+        permissionBtn.action = #selector(permissionTapped)
+        permissionBtn.toolTip = "点这里去「系统设置 → 隐私与安全性 → 辅助功能」打开 PadKeyboard 的开关"
+        addSubview(permissionBtn)
+    }
+
+    private func refreshPermission() {
+        permissionBtn.isHidden = AXIsProcessTrusted()
+    }
+
+    @objc private func permissionTapped() {
+        KeySender.openAccessibilitySettings()
+    }
+
     private var dragStart: NSPoint = .zero
     private var winOrigin: NSPoint = .zero
     override func mouseDown(with event: NSEvent) {
@@ -148,6 +196,8 @@ final class CustomStatusBar: NSView {
 
 private class DragHandle: NSView {
 
+    private var touchDragger: TouchWindowDragger?
+
     override init(frame: NSRect) {
         super.init(frame: frame)
         setup()
@@ -161,6 +211,8 @@ private class DragHandle: NSView {
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.dragBarBg.darkCGColor
+        touchDragger = TouchWindowDragger(view: self)
+        touchDragger?.install()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -252,6 +304,14 @@ final class KeyButton: NSButton {
     /// True while the window is being dragged (by a key or a panel) — hover handlers
     /// must not reset the cursor so the "grabbing" cursor holds.
     static var isDraggingWindow = false
+
+    // MARK: Direct touch (tablet touchscreen)
+
+    /// The finger this key is following, between touch-down and touch-up.
+    private var trackedTouch: Any?
+    private var touchStartScreen: NSPoint = .zero
+    private var touchOrigin: NSPoint = .zero
+    private var touchDidDrag = false
 
     override init(frame: NSRect) { super.init(frame: frame); configure() }
     required init?(coder: NSCoder) { super.init(coder: coder); configure() }
@@ -350,6 +410,69 @@ final class KeyButton: NSButton {
         isBordered = false
         contentTintColor = .white
         updateBackground()
+        let recognizer = DirectTouchRecognizer(target: nil, action: nil)
+        recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
+        addGestureRecognizer(recognizer)
+    }
+
+    /// A finger on the touchscreen behaves like the mouse: it lights the key,
+    /// a plain tap presses it, and dragging it moves the keyboard when the
+    /// key does that with the pointer.
+    private func isTracked(_ touch: NSTouch) -> Bool {
+        guard let tracked = trackedTouch else { return false }
+        return (tracked as AnyObject).isEqual(touch.identity as AnyObject)
+    }
+
+    private func handleTouch(_ event: NSEvent) {
+        if trackedTouch != nil {
+            let ended = event.touches(matching: .ended, in: nil)
+            let cancelled = event.touches(matching: .cancelled, in: nil)
+            if ended.union(cancelled).contains(where: isTracked) {
+                finishTouch(cancelled: cancelled.contains(where: isTracked))
+            } else if let touch = event.touches(matching: [.moved, .stationary], in: nil).first(where: isTracked) {
+                moveTouch(touch)
+                return
+            }
+        }
+        if trackedTouch == nil, let touch = event.touches(matching: .began, in: nil).first {
+            beginTouch(touch)
+        }
+    }
+
+    private func beginTouch(_ touch: NSTouch) {
+        trackedTouch = touch.identity
+        touchDidDrag = false
+        touchStartScreen = touchScreenPoint(touch, in: self)
+        touchOrigin = window?.frame.origin ?? .zero
+        highlight(true)
+    }
+
+    private func moveTouch(_ touch: NSTouch) {
+        let now = touchScreenPoint(touch, in: self)
+        let dx = now.x - touchStartScreen.x
+        let dy = now.y - touchStartScreen.y
+        if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
+            touchDidDrag = true
+            highlight(false)
+            if movesWindowOnDrag { KeyButton.isDraggingWindow = true }
+        }
+        if touchDidDrag, movesWindowOnDrag, let window {
+            window.setFrameOrigin(NSPoint(x: touchOrigin.x + dx, y: touchOrigin.y + dy))
+            NSCursor.closedHand.set()
+        }
+    }
+
+    private func finishTouch(cancelled: Bool) {
+        let wasDrag = touchDidDrag
+        trackedTouch = nil
+        touchDidDrag = false
+        highlight(false)
+        if wasDrag, movesWindowOnDrag {
+            KeyButton.isDraggingWindow = false
+            KeyButton.lastWindowDragEnd = Date()
+            NSCursor.pointingHand.set()
+        }
+        if !wasDrag, !cancelled { performClick(nil) }
     }
 
     override func updateTrackingAreas() {
@@ -870,6 +993,15 @@ class ViewController: NSViewController {
     /// shortcut written into a layout file, for one.
     private var actionsByID: [String: KeyAction] = [:]
 
+    // MARK: 九宫格 (T9) input
+
+    /// Digits typed on the 九宫格 layout since the last committed word.
+    private var t9Digits = ""
+    /// True while the candidate balloon lists 九宫格 candidates instead of
+    /// English word predictions.
+    private var t9CandidateMode = false
+    private var isNineKeyLayout: Bool { layout.id == KeyboardLayout.nineKeyID }
+
     var activeLayoutID: UUID { layout.id }
 
     /// Show another layout, in place: the keyboard keeps its top-left corner
@@ -934,6 +1066,9 @@ class ViewController: NSViewController {
         window.setFrame(frame, display: true)
         // Another layout's keys start on their first icon.
         flippedKeys = []
+        // A half-typed 九宫格 code does not follow to another layout.
+        resetNineKeyInput()
+        if isNineKeyLayout { InputSourceSwitcher.selectEnglishLayout() }
         // A one-shot ⇧ or ⌘ armed on the old keys would act, unlit, on the new.
         clearOneShotModifiers()
         // The suggestion bar took its font from the old keys' height.
@@ -1127,6 +1262,15 @@ class ViewController: NSViewController {
         super.viewWillAppear()
         guard let window = view.window, !windowConfigured else { return }
         settings = settingsStore.load()
+        // PadKeyboard: the tablet default is the 九宫格 layout. One-time switch
+        // for installs still on the fork's earlier default (Standard Multilingual).
+        if !UserDefaults.standard.bool(forKey: "padKeyboardNineKeyDefaultApplied") {
+            UserDefaults.standard.set(true, forKey: "padKeyboardNineKeyDefaultApplied")
+            if settings.activeLayoutID == KeyboardLayout.standardMultilingualID {
+                settings.activeLayoutID = KeyboardLayout.nineKeyID
+                settingsStore.save(settings)
+            }
+        }
         AppConfig.Capture.hidden = settings.hideFromCapture
         window.sharingType = AppConfig.Capture.sharingType
         layoutStore.setAsideUnreadable()
@@ -1415,6 +1559,10 @@ class ViewController: NSViewController {
             return
         }
         if let button = sender as? KeyButton { flipFace(button) }
+
+        // The 九宫格 layout types Chinese itself: digits build a pinyin code
+        // and the candidate balloon picks the word.
+        if isNineKeyLayout, handleNineKey(key) { return }
 
         // Taken here, before any key returns early: AppSwitcher, Hi, Translate
         // and the rest may move the caret or the focus, and then the space is
@@ -1901,7 +2049,100 @@ class ViewController: NSViewController {
         }
     }
 
+    // MARK: - 九宫格 (T9) input
+
+    /// Handles a key of the 九宫格 layout. Returns true when the key was
+    /// consumed here; false lets the normal path send it (Return, space when
+    /// nothing is being composed, layout keys and so on).
+    private func handleNineKey(_ key: String) -> Bool {
+        switch key {
+        case "2", "3", "4", "5", "6", "7", "8", "9":
+            if t9Digits.isEmpty { InputSourceSwitcher.selectEnglishLayout() }
+            t9Digits.append(key)
+            refreshNineKeyCandidates()
+            return true
+        case "1", ",":
+            commitNineKeyIfNeeded()
+            insertNineKeyText("，")
+            return true
+        case ".":
+            commitNineKeyIfNeeded()
+            insertNineKeyText("。")
+            return true
+        case "Space":
+            guard !t9Digits.isEmpty else { return false }
+            commitNineKey()
+            return true
+        case "Backspace":
+            guard !t9Digits.isEmpty else { return false }
+            t9Digits.removeLast()
+            refreshNineKeyCandidates()
+            return true
+        case "Return":
+            commitNineKeyIfNeeded()
+            return false
+        default:
+            commitNineKeyIfNeeded()
+            return false
+        }
+    }
+
+    private func refreshNineKeyCandidates() {
+        guard !t9Digits.isEmpty else {
+            t9CandidateMode = false
+            hideSuggestions()
+            return
+        }
+        let words = T9Engine.shared.candidates(for: t9Digits, limit: 8).map(\.text)
+        guard !words.isEmpty else {
+            t9CandidateMode = false
+            hideSuggestions()
+            return
+        }
+        t9CandidateMode = true
+        // `greetings: true` draws the rows bright whole — there is no typed
+        // prefix inside a candidate here, what was typed is digits.
+        showBalloon(words, prefixLength: 0, widthFactor: 0.9, greetings: true)
+    }
+
+    /// The first candidate for what is typed goes in, if there is one.
+    private func commitNineKeyIfNeeded() {
+        guard !t9Digits.isEmpty else { return }
+        commitNineKey()
+    }
+
+    private func commitNineKey() {
+        guard !t9Digits.isEmpty else { return }
+        if let word = T9Engine.shared.candidates(for: t9Digits, limit: 1).first?.text {
+            insertNineKeyText(word)
+        } else {
+            t9Digits = ""
+            t9CandidateMode = false
+            hideSuggestions()
+        }
+    }
+
+    /// Insert text chosen on the 九宫格 side: unicode straight into the
+    /// focused field, with the system on the plain ABC layout so no composing
+    /// system IME swallows it.
+    private func insertNineKeyText(_ text: String) {
+        if InputSourceSwitcher.isComposingInputMethod() { InputSourceSwitcher.selectEnglishLayout() }
+        KeySender.sendText(text)
+        textTracker.reset()
+        t9Digits = ""
+        t9CandidateMode = false
+        hideSuggestions()
+    }
+
+    private func resetNineKeyInput() {
+        t9Digits = ""
+        t9CandidateMode = false
+        hideSuggestions()
+    }
+
     private func refreshSuggestions() {
+        // The 九宫格 layout shows its own candidates; no English word balloon.
+        guard !isNineKeyLayout else { return }
         // No English word balloon while a composing input method (Pinyin, …)
         // is active: the system IME shows its own candidates, and an English
         // word list floating beside the keyboard would only be in the way.
@@ -2022,7 +2263,9 @@ class ViewController: NSViewController {
     }
 
     private func balloonSelected(_ item: String) {
-        if balloonIsGreetings {
+        if t9CandidateMode {
+            insertNineKeyText(item)
+        } else if balloonIsGreetings {
             KeySender.sendText(item)
             textTracker.reset()
             hideSuggestions()
@@ -2241,6 +2484,8 @@ class ViewController: NSViewController {
 
     /// Relabel character keys to match the active keyboard layout (language).
     private func relabelForCurrentLayout() {
+        // The 九宫格 keys carry their own faces (2 ABC …) — nothing to translate.
+        guard !isNineKeyLayout else { return }
         let source = InputSourceSwitcher.currentSource()
         for (button, code) in characterButtons {
             guard let base = InputSourceSwitcher.character(forKeyCode: code, shift: false, from: source),

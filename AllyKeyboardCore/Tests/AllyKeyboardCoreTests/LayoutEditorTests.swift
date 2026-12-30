@@ -334,7 +334,10 @@ final class LayoutGeometryTests: XCTestCase {
     func testTheDefaultsAreTheKeyboardsSizes() {
         let g = KeyboardLayout.Geometry()
         XCTAssertEqual([g.keyWidth, g.keyHeight, g.keySpacing, g.rowSpacing, g.padding], [36, 32, 3, 3, 8])
-        for layout in KeyboardLayout.builtIns { XCTAssertEqual(layout.geometry, g, layout.name) }
+        // The 九宫格 carries sizes of its own (roomier keys); the others keep the defaults.
+        for layout in KeyboardLayout.builtIns where layout.id != KeyboardLayout.nineKeyID {
+            XCTAssertEqual(layout.geometry, g, layout.name)
+        }
     }
 
     func testAFileWithoutSizesTakesTheDefaults() throws {

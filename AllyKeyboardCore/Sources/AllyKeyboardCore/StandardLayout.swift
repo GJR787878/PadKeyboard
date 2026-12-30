@@ -23,11 +23,14 @@ extension KeyboardLayout {
     public static let standardID = UUID(uuidString: "00000000-0000-0000-0000-00000000A11E")!
     public static let extendedID = UUID(uuidString: "00000000-0000-0000-0000-00000000E77D")!
     public static let standardMultilingualID = UUID(uuidString: "00000000-0000-0000-0000-0000000A11E2")!
+    /// The 九宫格 (T9) layout: phone-style digits that type Chinese through
+    /// `T9Engine`, driven by the keyboard itself rather than the system IME.
+    public static let nineKeyID = UUID(uuidString: "00000000-0000-0000-0000-000000009A9E")!
 
     /// The built-ins, default first.
     public static let accessibilityKeyboardID = UUID(uuidString: "00000000-0000-0000-0000-0000000ACCE5")!
     public static let builtIns: [KeyboardLayout] = [standard, standardMultilingual, extended,
-                                                    accessibilityKeyboard(id: accessibilityKeyboardID)]
+                                                    accessibilityKeyboard(id: accessibilityKeyboardID), nineKey]
 
     public var isBuiltIn: Bool { KeyboardLayout.builtIns.contains { $0.id == id } }
 
@@ -46,6 +49,35 @@ extension KeyboardLayout {
     /// Standard with the language key back, and without the screenshot key.
     public static let standardMultilingual = leaner(leaving: [.command(.screenshot)],
                                                     id: standardMultilingualID, name: "Standard Multilingual")
+
+    /// The 九宫格 (T9) keyboard: 2–9 carry ABC…WXYZ, 0 is space, 1 punctuation,
+    /// with backspace, Return, language and layout keys around them. Its digit
+    /// keys are literals on purpose — they type Chinese through `T9Engine`
+    /// (wired in ViewController), not the digits themselves.
+    public static let nineKey: KeyboardLayout = {
+        var g = Geometry()
+        g.keyWidth = 54
+        g.keyHeight = 42
+        g.keySpacing = 4
+        g.rowSpacing = 4
+        g.padding = 10
+        func digit(_ n: String, _ letters: String) -> KeySpec {
+            KeySpec(.character(n), label: n, secondary: letters)
+        }
+        return KeyboardLayout(id: nineKeyID, name: "九宫格", rows: [
+            [KeySpec(.character("1"), label: "1", secondary: "，。？"),
+             digit("2", "ABC"), digit("3", "DEF"),
+             KeySpec(.key(.backspace), icon: "delete.backward", fontScale: 1.15)],
+            [digit("4", "GHI"), digit("5", "JKL"), digit("6", "MNO"),
+             KeySpec(.key(.returnKey), icon: "return")],
+            [digit("7", "PQRS"), digit("8", "TUV"), digit("9", "WXYZ"),
+             KeySpec(.character("."), label: "。")],
+            [KeySpec(.command(.nextLayout), label: "键盘"),
+             KeySpec(.key(.space), label: "空格"),
+             KeySpec(.character(","), label: "，"),
+             KeySpec(.command(.languageSwitch), icon: "globe")],
+        ], geometry: g)
+    }()
 
     /// Extended without the Windows-style page column and one more key of the
     /// top row. Space gives up the one key's width that leaves the other rows,

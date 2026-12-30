@@ -160,9 +160,69 @@ private final class LauncherView: NSView {
             glyph.contentTintColor = .labelColor
         }
         addSubview(glyph)
+        installDirectTouch()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // MARK: Touchscreen
+
+    private var trackedTouch: Any?
+    private var touchStartScreen: NSPoint = .zero
+    private var touchOrigin: NSPoint = .zero
+    private var touchDidDrag = false
+
+    /// The launcher lives in a non-activating panel, where AppKit gives a
+    /// finger to gesture recognizers only — this is what makes it tappable
+    /// and draggable on the tablet's touchscreen.
+    private func installDirectTouch() {
+        let recognizer = DirectTouchRecognizer(target: nil, action: nil)
+        recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
+        addGestureRecognizer(recognizer)
+    }
+
+    private func handleTouch(_ event: NSEvent) {
+        let mine = { (t: NSTouch) in
+            guard let tracked = self.trackedTouch else { return false }
+            return (tracked as AnyObject).isEqual(t.identity as AnyObject)
+        }
+        if trackedTouch != nil {
+            let ended = event.touches(matching: .ended, in: nil)
+            let cancelled = event.touches(matching: .cancelled, in: nil)
+            if ended.union(cancelled).contains(where: mine) {
+                finishTouch(cancelled: cancelled.contains(where: mine))
+            } else if let touch = event.touches(matching: [.moved, .stationary], in: nil).first(where: mine) {
+                moveTouch(touch)
+                return
+            }
+        }
+        if trackedTouch == nil, let touch = event.touches(matching: .began, in: nil).first {
+            trackedTouch = touch.identity
+            touchDidDrag = false
+            touchStartScreen = touchScreenPoint(touch, in: self)
+            touchOrigin = window?.frame.origin ?? .zero
+        }
+    }
+
+    private func moveTouch(_ touch: NSTouch) {
+        guard let window else { return }
+        let now = touchScreenPoint(touch, in: self)
+        let dx = now.x - touchStartScreen.x
+        let dy = now.y - touchStartScreen.y
+        if abs(dx) > dragThreshold || abs(dy) > dragThreshold { touchDidDrag = true }
+        let origin = NSPoint(x: touchOrigin.x + dx, y: touchOrigin.y + dy)
+        window.setFrameOrigin(clampToScreen(origin, of: window))
+    }
+
+    private func finishTouch(cancelled: Bool) {
+        trackedTouch = nil
+        if touchDidDrag {
+            if let window { onMoved(window.frame.origin) }
+        } else if !cancelled {
+            onClick()
+        }
+        touchDidDrag = false
+    }
 
     override func layout() {
         super.layout()

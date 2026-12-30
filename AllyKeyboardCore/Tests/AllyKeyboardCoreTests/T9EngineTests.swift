@@ -1,0 +1,81 @@
+import XCTest
+@testable import AllyKeyboardCore
+
+final class T9EngineTests: XCTestCase {
+
+    private let sample = [
+        "64\t你\t100",
+        "64\t泥\t20",
+        "64426\t你好\t50",
+        "96\t我\t200",
+        "96636\t我们\t80",
+        "9426\t先\t30",
+        "9426\t西安\t25",
+    ].joined(separator: "\n")
+
+    private var engine: T9Engine { T9Engine(dictionary: sample) }
+
+    func testPinyinFoldsToKeypadDigits() {
+        XCTAssertEqual(T9Engine.digits(forPinyin: "nihao"), "64426")
+        XCTAssertEqual(T9Engine.digits(forPinyin: "Zhuang"), "948264")
+        XCTAssertEqual(T9Engine.digits(forPinyin: "lv"), "58")
+        XCTAssertNil(T9Engine.digits(forPinyin: "ni3"))
+        XCTAssertNil(T9Engine.digits(forPinyin: ""))
+    }
+
+    func testWholeWordCandidates() {
+        XCTAssertEqual(engine.candidates(for: "64426").map(\.text), ["你好"])
+        XCTAssertEqual(engine.candidates(for: "96636").map(\.text), ["我们"])
+    }
+
+    func testExactWordBeatsLongerPrefixNeighbour() {
+        // 64 covers 你/泥 exactly and 你好 only as a prefix; the exact words
+        // get the boost, and 泥 (20×4) still trails 你 (100×4).
+        let words = engine.candidates(for: "64").map(\.text)
+        XCTAssertEqual(words.first, "你")
+        XCTAssertTrue(words.contains("泥"))
+        XCTAssertTrue(words.contains("你好"))
+        XCTAssertLessThan(words.firstIndex(of: "你")!, words.firstIndex(of: "你好")!)
+    }
+
+    func testAmbiguousDigitsListEveryReading() {
+        // 9426 is both xian (先, 西安) and nothing else in the sample.
+        let words = engine.candidates(for: "9426").map(\.text)
+        XCTAssertEqual(Set(words), ["先", "西安"])
+    }
+
+    func testOneWordAppearsOnceAndLimitHolds() {
+        let doubled = T9Engine(dictionary: "64\t你\t100\n64\t你\t90\n64\t泥\t80")
+        XCTAssertEqual(doubled.candidates(for: "64").map(\.text), ["你", "泥"])
+        XCTAssertEqual(doubled.candidates(for: "64", limit: 1).map(\.text), ["你"])
+    }
+
+    func testOddInputGivesNothing() {
+        XCTAssertEqual(engine.candidates(for: ""), [])
+        XCTAssertEqual(engine.candidates(for: "1"), [])
+        XCTAssertEqual(engine.candidates(for: "64x"), [])
+    }
+
+    func testBundledDictionaryLoadsAndFindsCommonWords() {
+        let shared = T9Engine.shared
+        XCTAssertFalse(shared.isEmpty)
+        XCTAssertGreaterThan(shared.entryCount, 10000)
+        XCTAssertEqual(shared.candidates(for: "64426").first?.text, "你好")
+        XCTAssertEqual(shared.candidates(for: "96636").first?.text, "我们")
+        XCTAssertEqual(shared.candidates(for: "96").first?.text, "我")
+    }
+
+    func testNineKeyLayoutIsBuiltInAndUsable() {
+        let layout = KeyboardLayout.nineKey
+        XCTAssertEqual(layout.id, KeyboardLayout.nineKeyID)
+        XCTAssertEqual(layout.name, "九宫格")
+        XCTAssertTrue(KeyboardLayout.builtIns.contains(layout))
+        XCTAssertEqual(layout.problems, [])
+        // 2–9, space, backspace, return, layout and language keys are there.
+        let ids = Set(layout.rows.joined().map(\.action.legacyID))
+        for digit in "23456789" { XCTAssertTrue(ids.contains(String(digit)), "missing \(digit)") }
+        for key in ["Space", "Backspace", "Return", "NextLayout", "LangSwitch"] {
+            XCTAssertTrue(ids.contains(key), "missing \(key)")
+        }
+    }
+}
