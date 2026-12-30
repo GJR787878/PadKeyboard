@@ -139,6 +139,8 @@ public enum ActionCatalog {
         ActionChoice("Symbols Page", KeySpec(.command(.symbolPage), label: "符号")),
         ActionChoice("123 Page", KeySpec(.command(.numberPage), label: "123")),
         ActionChoice("Back from Page", KeySpec(.command(.returnFromPage), label: "← 返回")),
+        ActionChoice("Clear Composing", KeySpec(.command(.clearComposing), label: "重输")),
+        ActionChoice("Emoji", KeySpec(.command(.emoji), label: "\u{1F60A}")),
     ])
 
     public static let gaps = ActionGroup(title: "Empty", choices: [

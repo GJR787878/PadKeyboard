@@ -372,7 +372,11 @@ public enum Command: String, Codable, CaseIterable {
          openSettings = "OpenSettings", missionControl = "MissionControl",
          spotlight = "Spotlight", launchpad = "Launchpad",
          symbolPage = "SymbolPage", numberPage = "NumberPage",
-         returnFromPage = "ReturnFromPage"
+         returnFromPage = "ReturnFromPage",
+         // 重输: drop the uncommitted T9 composition and its candidate bar.
+         clearComposing = "ClearComposing",
+         // The smiley of the 123 page: pops a row of emoji over the keyboard.
+         emoji = "Emoji"
 }
 
 /// A chord: a virtual key code with modifiers held.

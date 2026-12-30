@@ -1797,6 +1797,11 @@ class ViewController: NSViewController {
             return true
         }
 
+        // 重输：清空还没上屏的拼音与候选栏（九宫格上由 handleNineKey 先接走）。
+        if key == Command.clearComposing.rawValue { resetNineKeyInput(); return true }
+        // 123 页的 😊：在候选条位置弹一排 emoji，点一下直接上屏。
+        if key == Command.emoji.rawValue { showEmojiStrip(); return true }
+
         if key == "HideKeyboard" {
             (NSApp.delegate as? AppDelegate)?.hideKeyboard()
             return true
@@ -2192,6 +2197,11 @@ class ViewController: NSViewController {
             t9Digits.removeLast()
             refreshNineKeyCandidates()
             return true
+        case Command.clearComposing.rawValue:
+            // 重输: drop what is being composed — typed digits and the
+            // candidate strip — instead of committing the first candidate.
+            resetNineKeyInput()
+            return true
         case "Return":
             commitNineKeyIfNeeded()
             return false
@@ -2257,8 +2267,10 @@ class ViewController: NSViewController {
 
     private func refreshSuggestions() {
         // The 九宫格 layout shows its own candidates; no English word balloon.
-        // Nor on the 符号 / 123 pages.
-        guard !isNineKeyLayout, !isPageLayout else { return }
+        if isNineKeyLayout { return }
+        // Nor on the 符号 / 123 pages — what is shown there (the 😊 strip) goes
+        // once a key types.
+        if isPageLayout { hideSuggestions(); return }
         // No English word balloon while a composing input method (Pinyin, …)
         // is active: the system IME shows its own candidates, and an English
         // word list floating beside the keyboard would only be in the way.
@@ -2328,6 +2340,19 @@ class ViewController: NSViewController {
         // up under the pointer, like a prediction's untyped part. It used to be
         // drawn bright throughout, which glared beside the predictions.
         showBalloon(phrases, prefixLength: 0, greetings: true)
+    }
+
+    /// The 😊 key of the 123 page offers these in the candidate strip; a click
+    /// types the one picked. Like the candidates, the strip swipes along them.
+    private static let emojiChoices: [String] = [
+        "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅",
+        "😢", "😭", "😡", "😱", "😴", "🥰", "😉", "😋", "🤗", "🙄",
+        "👍", "👎", "👌", "🙏", "👏", "💪", "❤️", "💔", "🎉", "🔥",
+        "🌸", "🌟", "✨", "🍎", "🍺", "☕", "🍜", "🎵", "📱", "💤",
+    ]
+
+    private func showEmojiStrip() {
+        showBalloon(Self.emojiChoices, prefixLength: 0, greetings: true)
     }
 
     /// Show the candidate strip: one row of words along the keyboard's top
