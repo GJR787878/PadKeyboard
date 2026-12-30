@@ -229,6 +229,15 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(store.load().learnWords)
     }
 
+    func testAutoShowOnTextFocusDefaultsOffAndDecodesLegacy() throws {
+        XCTAssertFalse(Settings().autoShowOnTextFocus)
+        let json = Data(#"{"sizePercent":100}"#.utf8)
+        XCTAssertFalse(try JSONDecoder().decode(Settings.self, from: json).autoShowOnTextFocus)
+        let store = SettingsStore(defaults: freshDefaults(), key: "s")
+        store.save(Settings(autoShowOnTextFocus: true))
+        XCTAssertTrue(store.load().autoShowOnTextFocus)
+    }
+
     func testSpaceAfterSuggestionDefaultsOnAndDecodesLegacy() throws {
         XCTAssertTrue(Settings().spaceAfterSuggestion)
         let json = Data(#"{"sizePercent":100}"#.utf8)

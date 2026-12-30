@@ -1,0 +1,42 @@
+name: Build check
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    name: macOS app build & core tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Core tests
+        run: swift test
+        working-directory: AllyKeyboardCore
+
+      - name: Build app (ad-hoc signed, unsigned distribution)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project AllyKeyboard/AllyKeyboard.xcodeproj \
+            -scheme AllyKeyboard \
+            -configuration Release \
+            -derivedDataPath build \
+            MARKETING_VERSION=0.0.0 \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM= \
+            build
+
+      - name: Check the bundle
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release/AllyKeyboard.app
+          ls -d "$APP"
+          codesign -dv --verbose=2 "$APP" 2>&1 | grep -E 'Identifier=' || true

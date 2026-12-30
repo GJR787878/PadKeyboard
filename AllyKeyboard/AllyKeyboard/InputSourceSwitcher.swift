@@ -74,6 +74,19 @@ enum InputSourceSwitcher {
         return primaryLanguage(source)
     }
 
+    /// True when the active input source is a composing input method — Chinese
+    /// Pinyin/Wubi, Japanese, Korean — rather than a direct keyboard layout.
+    ///
+    /// In that mode the letters and digits go to the system IME: Space and
+    /// Return pick candidates, Backspace edits the composition. AllyKeyboard's
+    /// English word prediction, spelling suggestions and automatic space must
+    /// stay out of the way — they would count pinyin letters as an English word
+    /// and offer English completions (or slip a space into the composition).
+    static func isComposingInputMethod() -> Bool {
+        guard let code = currentLanguageCode()?.lowercased() else { return false }
+        return code.hasPrefix("zh") || code.hasPrefix("ja") || code.hasPrefix("ko")
+    }
+
     // MARK: - TIS helpers
 
     private static func selectableSources() -> [TISInputSource] {

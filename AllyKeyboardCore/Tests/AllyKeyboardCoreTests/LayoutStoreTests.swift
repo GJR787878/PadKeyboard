@@ -142,10 +142,11 @@ final class LayoutStoreTests: XCTestCase {
     // MARK: Settings
 
     func testActiveLayoutIsStandardByDefaultAndRemembered() throws {
-        // A new install: Standard, and saved as such, so it reads back as Standard.
-        XCTAssertEqual(Settings().activeLayoutID, KeyboardLayout.standardID)
+        // A new install: Standard Multilingual (it keeps the input-language key,
+        // for Chinese/English switching), and saved as such.
+        XCTAssertEqual(Settings().activeLayoutID, KeyboardLayout.standardMultilingualID)
         let fresh = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(Settings()))
-        XCTAssertEqual(fresh.activeLayoutID, KeyboardLayout.standardID)
+        XCTAssertEqual(fresh.activeLayoutID, KeyboardLayout.standardMultilingualID)
         // Settings from before layouts (no field): the keyboard they had, Extended.
         XCTAssertEqual(try JSONDecoder().decode(Settings.self, from: Data(#"{"sizePercent":100}"#.utf8)).activeLayoutID,
                        KeyboardLayout.extendedID)
@@ -223,11 +224,11 @@ final class LayoutStoreTests: XCTestCase {
         var object = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(settings)) as! [String: Any]
         object["activeLayoutID"] = "not-a-uuid"
         let decoded = try JSONDecoder().decode(Settings.self, from: try JSONSerialization.data(withJSONObject: object))
-        XCTAssertEqual(decoded.activeLayoutID, KeyboardLayout.standardID)
+        XCTAssertEqual(decoded.activeLayoutID, KeyboardLayout.standardMultilingualID)
         XCTAssertEqual(decoded.hideFromCapture, settings.hideFromCapture)
-        // And it stays Standard after a save — not mistaken for settings from
-        // before layouts, which would bring Extended.
+        // And it stays Standard Multilingual after a save — not mistaken for
+        // settings from before layouts, which would bring Extended.
         let again = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(decoded))
-        XCTAssertEqual(again.activeLayoutID, KeyboardLayout.standardID)
+        XCTAssertEqual(again.activeLayoutID, KeyboardLayout.standardMultilingualID)
     }
 }

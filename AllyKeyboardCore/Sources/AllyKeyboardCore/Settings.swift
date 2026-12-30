@@ -129,10 +129,17 @@ public struct Settings: Codable, Equatable {
     /// Launch with the keyboard collapsed (hidden; only the floating launcher shown).
     public var startCollapsed: Bool
 
-    /// The layout the keyboard shows; Standard on a new install. An id no
-    /// layout has any more falls back to Standard. Never optional: it is
-    /// always written, so a missing field can only mean settings from before
-    /// layouts (see `init(from:)`).
+    /// Show the keyboard by itself when the focused UI element is a text field,
+    /// and hide it again when that field loses focus — the way a tablet's
+    /// floating keyboard comes up when you tap a text box. Off by default: the
+    /// system's own on-screen keyboard rises on touch too.
+    public var autoShowOnTextFocus: Bool
+
+    /// The layout the keyboard shows; Standard Multilingual on a new install
+    /// (it keeps the input-language key, for Chinese/English switching). An id
+    /// no layout has any more falls back to Standard Multilingual. Never
+    /// optional: it is always written, so a missing field can only mean
+    /// settings from before layouts (see `init(from:)`).
     public var activeLayoutID: UUID
 
     /// Leave the keyboard's own windows out of screenshots and screen
@@ -212,11 +219,12 @@ public struct Settings: Codable, Equatable {
                 dragToMove: Bool = true,
                 dragCooldownMs: Int = 400,
                 startCollapsed: Bool = false,
+                autoShowOnTextFocus: Bool = false,
                 hideFromCapture: Bool = true,
                 fadeDuringVideo: Bool = true,
                 fadeWhenIdle: Bool = true,
                 idleFadeMinutes: Int = 5,
-                activeLayoutID: UUID = KeyboardLayout.standardID,
+                activeLayoutID: UUID = KeyboardLayout.standardMultilingualID,
                 showHideSlide: Bool = true,
                 showHideFade: Bool = true,
                 theme: String = "darkSystem",
@@ -235,6 +243,7 @@ public struct Settings: Codable, Equatable {
         self.suggestNextWord = suggestNextWord
         self.spaceAfterSuggestion = spaceAfterSuggestion
         self.startCollapsed = startCollapsed
+        self.autoShowOnTextFocus = autoShowOnTextFocus
         self.hideFromCapture = hideFromCapture
         self.fadeDuringVideo = fadeDuringVideo
         self.fadeWhenIdle = fadeWhenIdle
@@ -323,7 +332,7 @@ public struct Settings: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case sizePercent, showSuggestions, learnWords, suggestNextWord, spaceAfterSuggestion, savedPhrases, launcherWidth, launcherOpacityPercent,
              topBarShow, topBarHeight, bottomBarShow, bottomBarHeight,
-             dragToMove, dragCooldownMs, startCollapsed, hideFromCapture, fadeDuringVideo, fadeWhenIdle, idleFadeMinutes, activeLayoutID, showHideSlide, showHideFade, theme,
+             dragToMove, dragCooldownMs, startCollapsed, autoShowOnTextFocus, hideFromCapture, fadeDuringVideo, fadeWhenIdle, idleFadeMinutes, activeLayoutID, showHideSlide, showHideFade, theme,
              appPanelIconSize, appPanelOpacityPercent, appPanelHiddenApps, appPanelAutoHideSeconds,
              appPanelHoverZoom, appPanelOutlineWidth, appPanelOutlineGap,
              appPanelIconSpacing, appPanelEdgeSpacing
@@ -346,6 +355,7 @@ public struct Settings: Codable, Equatable {
         self.dragToMove = try c.decodeIfPresent(Bool.self, forKey: .dragToMove) ?? true
         self.dragCooldownMs = Settings.clampDragCooldown(try c.decodeIfPresent(Int.self, forKey: .dragCooldownMs) ?? 400)
         self.startCollapsed = try c.decodeIfPresent(Bool.self, forKey: .startCollapsed) ?? false
+        self.autoShowOnTextFocus = try c.decodeIfPresent(Bool.self, forKey: .autoShowOnTextFocus) ?? false
         self.hideFromCapture = try c.decodeIfPresent(Bool.self, forKey: .hideFromCapture) ?? true
         self.fadeDuringVideo = try c.decodeIfPresent(Bool.self, forKey: .fadeDuringVideo) ?? true
         self.fadeWhenIdle = try c.decodeIfPresent(Bool.self, forKey: .fadeWhenIdle) ?? true
@@ -356,7 +366,7 @@ public struct Settings: Codable, Equatable {
         // lack it. A malformed id costs only the layout choice — Standard —
         // not every setting.
         if c.contains(.activeLayoutID) {
-            self.activeLayoutID = (try? c.decodeIfPresent(UUID.self, forKey: .activeLayoutID)) ?? KeyboardLayout.standardID
+            self.activeLayoutID = (try? c.decodeIfPresent(UUID.self, forKey: .activeLayoutID)) ?? KeyboardLayout.standardMultilingualID
         } else {
             self.activeLayoutID = KeyboardLayout.extendedID
         }

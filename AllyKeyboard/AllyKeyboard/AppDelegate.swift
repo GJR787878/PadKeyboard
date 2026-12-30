@@ -24,6 +24,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// How opaque the keyboard is when shown: faded while a film plays.
     private var keyboardAlpha: CGFloat { dimmer.isDimmed ? AutoDimmer.fadedAlpha : 1 }
 
+    // MARK: - Show when a text field is focused (tablet-style auto keyboard)
+
+    /// Watches the frontmost app's focused UI element (Accessibility API).
+    private var focusWatcher: FocusWatcher?
+    /// Re-attaches the focus watcher whenever another app comes to the front.
+    private var workspaceObserver: NSObjectProtocol?
+    /// The setting as last applied (Settings → General → "Show when a text field is focused").
+    private var autoShowEnabled = false
+    /// The keyboard is on screen only because a text field got focus: leaving
+    /// the field may hide it again. A keyboard opened by hand is left alone.
+    private var autoShownByTextFocus = false
+
     // App Nap off, as AllyClicker and SmartNav Lite do. The keyboard has no Dock
     // icon and is never the active application — exactly what App Nap looks for —
     // and a napping app's events and timers are slowed and coalesced: a key that
@@ -79,6 +91,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if LoginItem.isEnabled || s.startCollapsed {
             DispatchQueue.main.async { [weak self] in self?.hideKeyboard(animated: false) }
         }
+
+        // Tablet-style: bring the keyboard up when a text field is focused.
+        setUpAutoShow(s.autoShowOnTextFocus)
     }
 
     private func keyboardPanel() -> NSWindow? {
@@ -195,6 +210,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func hideKeyboard(animated: Bool = true) {
         // An armed ⌘ would stay held in the system with nothing on screen to
         // show it or to let it go.
+        autoShownByTextFocus = false
         keyboardViewController()?.disarmModifiers()
         launcher?.show()
         guard let panel = keyboardPanel() else { return }
@@ -226,6 +242,66 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             panel.alphaValue = 1
             self.restingOrigin = nil
         })
+    }
+
+    // MARK: - Show when a text field is focused
+
+    /// Turn the tablet-style auto keyboard on or off (Settings → General).
+    func updateAutoShowOnTextFocus(_ on: Bool) {
+        setUpAutoShow(on)
+    }
+
+    private func setUpAutoShow(_ on: Bool) {
+        autoShowEnabled = on
+        if on {
+            if focusWatcher == nil {
+                let watcher = FocusWatcher()
+                watcher.onFocusChange = { [weak self] info in self?.textFocusChanged(info) }
+                focusWatcher = watcher
+            }
+            if workspaceObserver == nil {
+                workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification,
+                    object: nil, queue: .main
+                ) { [weak self] _ in
+                    self?.attachFocusWatcher()
+                }
+            }
+            attachFocusWatcher()
+        } else {
+            focusWatcher?.detach()
+            autoShownByTextFocus = false
+            if let observer = workspaceObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(observer)
+                workspaceObserver = nil
+            }
+        }
+    }
+
+    /// Point the observer at whichever app is in front now. Our own windows
+    /// (Settings, the layout editor) are skipped: they are where the setting
+    /// is turned on, not a text field to type into.
+    private func attachFocusWatcher() {
+        guard autoShowEnabled else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+            focusWatcher?.detach()
+            return
+        }
+        focusWatcher?.attach(to: front)
+    }
+
+    private func textFocusChanged(_ info: FocusInfo) {
+        guard autoShowEnabled else { return }
+        if info.isTextInput {
+            if keyboardWanted != true {
+                autoShownByTextFocus = true
+                showKeyboard()
+            }
+        } else if autoShownByTextFocus {
+            autoShownByTextFocus = false
+            hideKeyboard()
+        }
     }
 
     @objc private func togglePanel() {
@@ -398,6 +474,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             currentDragToMove: vc.currentDragToMove,
             currentDragCooldownMs: vc.currentDragCooldownMs,
             currentStartCollapsed: vc.currentStartCollapsed,
+            currentAutoShowOnTextFocus: vc.currentAutoShowOnTextFocus,
             currentHideFromCapture: vc.currentHideFromCapture,
             currentFadeDuringVideo: vc.currentFadeDuringVideo,
             currentFadeWhenIdle: vc.currentFadeWhenIdle,
@@ -429,6 +506,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             onDragCooldownChange: { [weak vc] ms in vc?.applyDragCooldownMs(ms) },
             onBottomBarHeightChange: { [weak vc] pt in vc?.applyBottomBarHeight(pt) },
             onStartCollapsedChange: { [weak vc] on in vc?.applyStartCollapsed(on) },
+            onAutoShowOnTextFocusChange: { [weak vc, weak self] on in
+                vc?.applyAutoShowOnTextFocus(on)
+                self?.updateAutoShowOnTextFocus(on)
+            },
             onHideFromCaptureChange: { [weak vc] on in vc?.applyHideFromCapture(on) },
             onFadeDuringVideoChange: { [weak vc, weak self] on in
                 vc?.applyFadeDuringVideo(on)

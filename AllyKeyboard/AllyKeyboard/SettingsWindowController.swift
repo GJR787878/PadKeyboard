@@ -31,6 +31,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     private var cooldownRows: [NSGridRow] = []   // shown only when drag-to-move is on
     private let onBottomBarHeightChange: (Int) -> Void
     private let onStartCollapsedChange: (Bool) -> Void
+    private let onAutoShowOnTextFocusChange: (Bool) -> Void
     private let onHideFromCaptureChange: (Bool) -> Void
     private let onFadeDuringVideoChange: (Bool) -> Void
     private let onFadeWhenIdleChange: (Bool) -> Void
@@ -92,6 +93,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
          currentDragToMove: Bool,
          currentDragCooldownMs: Int,
          currentStartCollapsed: Bool,
+         currentAutoShowOnTextFocus: Bool,
          currentHideFromCapture: Bool,
          currentFadeDuringVideo: Bool,
          currentFadeWhenIdle: Bool,
@@ -123,6 +125,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
          onDragCooldownChange: @escaping (Int) -> Void,
          onBottomBarHeightChange: @escaping (Int) -> Void,
          onStartCollapsedChange: @escaping (Bool) -> Void,
+         onAutoShowOnTextFocusChange: @escaping (Bool) -> Void,
          onHideFromCaptureChange: @escaping (Bool) -> Void,
          onFadeDuringVideoChange: @escaping (Bool) -> Void,
          onFadeWhenIdleChange: @escaping (Bool) -> Void,
@@ -154,6 +157,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         self.onDragCooldownChange = onDragCooldownChange
         self.onBottomBarHeightChange = onBottomBarHeightChange
         self.onStartCollapsedChange = onStartCollapsedChange
+        self.onAutoShowOnTextFocusChange = onAutoShowOnTextFocusChange
         self.onHideFromCaptureChange = onHideFromCaptureChange
         self.onFadeDuringVideoChange = onFadeDuringVideoChange
         self.onFadeWhenIdleChange = onFadeWhenIdleChange
@@ -204,6 +208,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                 currentDragToMove: currentDragToMove,
                 currentDragCooldownMs: currentDragCooldownMs,
                 currentStartCollapsed: currentStartCollapsed,
+                currentAutoShowOnTextFocus: currentAutoShowOnTextFocus,
                 currentHideFromCapture: currentHideFromCapture,
                 currentFadeDuringVideo: currentFadeDuringVideo,
                 currentFadeWhenIdle: currentFadeWhenIdle,
@@ -235,7 +240,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                          currentTopBarShow: Bool, currentTopBarHeight: Int,
                          currentBottomBarShow: Bool, currentBottomBarHeight: Int,
                          currentDragToMove: Bool, currentDragCooldownMs: Int,
-                         currentStartCollapsed: Bool, currentHideFromCapture: Bool,
+                         currentStartCollapsed: Bool, currentAutoShowOnTextFocus: Bool,
+                         currentHideFromCapture: Bool,
                          currentFadeDuringVideo: Bool, currentFadeWhenIdle: Bool,
                          currentIdleFadeMinutes: Int,
                          currentTheme: String,
@@ -253,6 +259,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         general.label = "General"
         general.view = makeGeneralView(currentPercent: currentPercent,
                                        currentStartCollapsed: currentStartCollapsed,
+                                       currentAutoShowOnTextFocus: currentAutoShowOnTextFocus,
                                        currentHideFromCapture: currentHideFromCapture,
                                        currentFadeDuringVideo: currentFadeDuringVideo,
                                        currentFadeWhenIdle: currentFadeWhenIdle,
@@ -657,13 +664,13 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         icon.widthAnchor.constraint(equalToConstant: 64).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
-        let name = NSTextField(labelWithString: "AllyKeyboard")
+        let name = NSTextField(labelWithString: "PadKeyboard")
         name.font = .systemFont(ofSize: 18, weight: .semibold)
 
         let ver = NSTextField(labelWithString: "Version \(version)" + (build.isEmpty ? "" : " (\(build))"))
         ver.textColor = .secondaryLabelColor
 
-        let desc = NSTextField(labelWithString: "On-screen keyboard for head-tracker users.")
+        let desc = NSTextField(labelWithString: "Floating on-screen keyboard · Chinese IME ready · based on AllyKeyboard (MIT)")
         desc.textColor = .secondaryLabelColor
 
         let link = NSButton(title: "View on GitHub", target: self, action: #selector(openRepo))
@@ -685,12 +692,13 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     }
 
     @objc private func openRepo() {
-        if let url = URL(string: "https://github.com/umkasanki/ally-keyboard") {
+        if let url = URL(string: "https://github.com/GJR787878/pad-keyboard") {
             NSWorkspace.shared.open(url)
         }
     }
 
     private func makeGeneralView(currentPercent: Int, currentStartCollapsed: Bool,
+                                 currentAutoShowOnTextFocus: Bool,
                                  currentHideFromCapture: Bool, currentFadeDuringVideo: Bool,
                                  currentFadeWhenIdle: Bool, currentIdleFadeMinutes: Int,
                                  currentTheme: String) -> NSView {
@@ -701,6 +709,10 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let collapsedCheck = NSButton(checkboxWithTitle: "Launch collapsed (keyboard hidden)",
                                       target: self, action: #selector(startCollapsedToggled(_:)))
         collapsedCheck.state = currentStartCollapsed ? .on : .off
+
+        let autoShowCheck = NSButton(checkboxWithTitle: "Show when a text field is focused",
+                                     target: self, action: #selector(autoShowOnTextFocusToggled(_:)))
+        autoShowCheck.state = currentAutoShowOnTextFocus ? .on : .off
 
         let captureCheck = NSButton(checkboxWithTitle: "Hide from screenshots and screen recordings",
                                     target: self, action: #selector(hideFromCaptureToggled(_:)))
@@ -742,6 +754,11 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         return pane([
             .setting("Startup", loginCheck),
             .wide(collapsedCheck),
+            .wide(autoShowCheck),
+            .note("Brings the keyboard up by itself when the focused element is a text field, "
+                  + "and hides it again when the field loses focus — like a tablet's floating "
+                  + "keyboard. Requires Accessibility access. Off by default, because the system "
+                  + "on-screen keyboard also rises on touch."),
             .gap,
             .setting("Screenshots", captureCheck),
             .note("The keyboard stays on screen but is left out of every capture, "
@@ -1070,6 +1087,10 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
     @objc private func startCollapsedToggled(_ sender: NSButton) {
         onStartCollapsedChange(sender.state == .on)
+    }
+
+    @objc private func autoShowOnTextFocusToggled(_ sender: NSButton) {
+        onAutoShowOnTextFocusChange(sender.state == .on)
     }
 
     @objc private func showHideSlideToggled(_ sender: NSButton) {

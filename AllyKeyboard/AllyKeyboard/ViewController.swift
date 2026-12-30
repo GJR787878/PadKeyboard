@@ -639,6 +639,13 @@ class ViewController: NSViewController {
         settingsStore.save(settings)
     }
 
+    var currentAutoShowOnTextFocus: Bool { settings.autoShowOnTextFocus }
+
+    func applyAutoShowOnTextFocus(_ on: Bool) {
+        settings.autoShowOnTextFocus = on
+        settingsStore.save(settings)
+    }
+
     var currentShowHideSlide: Bool { settings.showHideSlide }
     var currentShowHideFade: Bool { settings.showHideFade }
 
@@ -1858,6 +1865,16 @@ class ViewController: NSViewController {
 
     /// Feed the buffer the actual character produced under the current layout.
     private func updateTextTracker(key: String, shifted: Bool, hasModifiers: Bool) {
+        // A composing input method (Pinyin, Japanese, Korean) owns the letters
+        // while it is active: they are pinyin, not the start of an English
+        // word. Keep the word tracker and the English suggestion balloon out
+        // of the composition entirely — Space/Return are selecting IME
+        // candidates, not finishing a word we should predict.
+        if InputSourceSwitcher.isComposingInputMethod() {
+            textTracker.reset()
+            autoSpacePending = false
+            return
+        }
         // A shortcut ends the word. One that may have deleted it — ⌥⌫, ⌘Z, the
         // keyboard's own Undo key — drops it uncounted, even a picked one; any
         // other (⌘→, ⌘⏎, ⌘W) leaves it. Still held here: the one-shot
@@ -1885,6 +1902,10 @@ class ViewController: NSViewController {
     }
 
     private func refreshSuggestions() {
+        // No English word balloon while a composing input method (Pinyin, …)
+        // is active: the system IME shows its own candidates, and an English
+        // word list floating beside the keyboard would only be in the way.
+        guard !InputSourceSwitcher.isComposingInputMethod() else { hideSuggestions(); return }
         let offer = session.offer()
         guard !offer.words.isEmpty else { hideSuggestions(); return }
         showBalloon(offer.words, prefixLength: offer.prefixLength, widthFactor: 0.32, greetings: false)
