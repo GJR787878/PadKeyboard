@@ -1281,13 +1281,16 @@ class ViewController: NSViewController {
 
     // MARK: - Word prediction state
     private let suggestionBarSlots = 4
+    /// Height of the candidate strip laid along the keyboard's top edge.
     private var suggestionRowHeight: CGFloat { (keyFontSizePrimary * 1.7).rounded() }
-    private let suggestionSpacing: CGFloat = 0
     private var suggestionPanel: NSPanel?
     private var clickMonitors: [Any] = []
     private var appActivation: NSObjectProtocol?
     /// The balloon currently shows saved phrases (from the list key) rather than word predictions.
     private var balloonIsGreetings = false
+    /// How much of each candidate was already typed (lit in the strip):
+    /// the 九宫格's digits are not part of the word, so its candidates are whole-bright.
+    private var balloonPrefixLength = 0
     private var currentSuggestions: [String] = []
     /// The suggestions, decided in Core (`SuggestionSession`); keys go out
     /// through `KeySenderSink`.
@@ -2204,16 +2207,17 @@ class ViewController: NSViewController {
             hideSuggestions()
             return
         }
-        let words = T9Engine.shared.candidates(for: t9Digits, limit: 8).map(\.text)
+        // More than a screenful: the strip swipes left and right along them.
+        let words = T9Engine.shared.candidates(for: t9Digits, limit: 24).map(\.text)
         guard !words.isEmpty else {
             t9CandidateMode = false
             hideSuggestions()
             return
         }
         t9CandidateMode = true
-        // `greetings: true` draws the rows bright whole — there is no typed
-        // prefix inside a candidate here, what was typed is digits.
-        showBalloon(words, prefixLength: 0, widthFactor: 0.9, greetings: true)
+        // `greetings: true` draws the candidates bright whole — there is no
+        // typed prefix inside a candidate here, what was typed is digits.
+        showBalloon(words, prefixLength: 0, greetings: true)
     }
 
     /// The first candidate for what is typed goes in, if there is one.
@@ -2261,7 +2265,7 @@ class ViewController: NSViewController {
         guard !InputSourceSwitcher.isComposingInputMethod() else { hideSuggestions(); return }
         let offer = session.offer()
         guard !offer.words.isEmpty else { hideSuggestions(); return }
-        showBalloon(offer.words, prefixLength: offer.prefixLength, widthFactor: 0.32, greetings: false)
+        showBalloon(offer.words, prefixLength: offer.prefixLength, greetings: false)
     }
 
     // MARK: - Suggestion panel (docked outside the keyboard)
@@ -2296,9 +2300,9 @@ class ViewController: NSViewController {
         panel.worksWhenModal = true          // its words, in the app's own dialogs too
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false               // flush against the keys
         let bar = SuggestionBarView(frame: NSRect(origin: .zero, size: panel.frame.size),
-                                    maxSlots: SuggestionBarView.maxRows, spacing: suggestionSpacing, fontSize: keyFontSizePrimary)
+                                    fontSize: keyFontSizePrimary)
         bar.autoresizingMask = [.width, .height]
         bar.wantsLayer = true
         bar.onSelect = { [weak self] item in self?.balloonSelected(item) }
@@ -2308,12 +2312,6 @@ class ViewController: NSViewController {
         return panel
     }
 
-    private func showSuggestions(_ words: [String]) {
-        showBalloon(words, prefixLength: textTracker.currentWord.count,
-                    widthFactor: 0.32, greetings: false)
-    }
-
-    /// Show the saved phrases in the same docked balloon (top or bottom, where there's room).
     /// The running-applications strip. Ours rather than the system's ⌘-Tab
     /// panel, which cannot restore minimised windows — see `AppSwitcherPanel`.
     private let appSwitcher = AppSwitcherPanel()
@@ -2322,47 +2320,55 @@ class ViewController: NSViewController {
     /// the keyboard moves.
     private var greetingPhrases: [String] = []
 
+    /// Show the saved phrases in the same docked strip (top or bottom, where there's room).
     private func showGreetings() {
         let phrases = greetingPhrases
         guard !phrases.isEmpty else { hideSuggestions(); return }
         // Nothing of a phrase has been typed: it rests dimmed whole, and lights
         // up under the pointer, like a prediction's untyped part. It used to be
         // drawn bright throughout, which glared beside the predictions.
-        showBalloon(phrases, prefixLength: 0, widthFactor: 0.5, greetings: true)
+        showBalloon(phrases, prefixLength: 0, greetings: true)
     }
 
-    private func showBalloon(_ items: [String], prefixLength: Int, widthFactor: CGFloat, greetings: Bool) {
+    /// Show the candidate strip: one row of words along the keyboard's top
+    /// edge (or, with no room above, along its bottom edge), as a phone IME
+    /// has its candidates. Long lists run off the right and the strip swipes.
+    private func showBalloon(_ items: [String], prefixLength: Int, greetings: Bool) {
         currentSuggestions = items
         balloonIsGreetings = greetings
+        balloonPrefixLength = prefixLength
         guard !items.isEmpty, let keyboard = view.window else { hideSuggestions(); return }
         let panel = ensureSuggestionPanel()
-        let n = items.count
-        let tailHeight: CGFloat = 7
-        let bodyHeight = CGFloat(n) * suggestionRowHeight + CGFloat(n - 1) * suggestionSpacing
-        let size = NSSize(width: keyboard.frame.width * widthFactor, height: bodyHeight + tailHeight)
-        let tailOnTop = positionSuggestionPanel(panel, relativeTo: keyboard, size: size)
-        balloonCursor.reset(rows: min(n, SuggestionBarView.maxRows), below: tailOnTop)
+        let size = NSSize(width: keyboard.frame.width, height: suggestionRowHeight)
+        let dockedAbove = positionSuggestionPanel(panel, relativeTo: keyboard, size: size)
+        // Arrow keys walk the candidates left to right (↓/→ forwards, ↑/← back).
+        balloonCursor.reset(rows: items.count, below: true)
         (panel.contentView as? SuggestionBarView)?.setSuggestions(
             items, prefixLength: prefixLength,
-            tailOnTop: tailOnTop, tailHeight: tailHeight,
+            dockedAbove: dockedAbove,
             cornerRadius: AppConfig.Layout.keyCornerRadius * scale)
         panel.order(.above, relativeTo: keyboard.windowNumber)
     }
 
-    /// Handle a click on a balloon row: insert a phrase as-is, or apply a word prediction.
-    /// The row of the balloon chosen with the arrow keys (`BalloonCursor`).
+    /// Which candidate of the strip the arrow keys have chosen
+    /// (`BalloonCursor`).
     private var balloonCursor = BalloonCursor()
 
-    /// ↑ and ↓ walk the balloon's rows while it is up; Return puts in the row
-    /// chosen. With no row chosen the arrows and Return do what they always
-    /// do, and so do they with a modifier armed. True when the key was used here.
+    /// ← → (and ↑ ↓) walk along the candidate strip while it is up; Return
+    /// puts in the one chosen. With none chosen the arrows and Return do what
+    /// they always do, and so do they with a modifier armed. True when the
+    /// key was used here.
     private func handleSuggestionKey(_ key: String) -> Bool {
         guard !currentSuggestions.isEmpty, suggestionPanel?.isVisible == true,
               activeModifiers.isEmpty, !isShifted,
               let bar = suggestionPanel?.contentView as? SuggestionBarView else { return false }
         switch key {
-        case "ArrowDown", "ArrowUp":
-            guard balloonCursor.arrow(down: key == "ArrowDown") else { return false }
+        case "ArrowRight", "ArrowDown":
+            guard balloonCursor.arrow(down: true) else { return false }
+            bar.pick(balloonCursor.picked)
+            return true
+        case "ArrowLeft", "ArrowUp":
+            guard balloonCursor.arrow(down: false) else { return false }
             bar.pick(balloonCursor.picked)
             return true
         case "Return":
@@ -2455,26 +2461,23 @@ class ViewController: NSViewController {
         hideSuggestions()
     }
 
-    /// Dock the panel to the keyboard on whichever vertical side has more room.
-    /// Docks the balloon to the keyboard; returns true when placed below it
-    /// (so the tail should point up).
+    /// Lay the candidate strip across the keyboard's top edge, flush with it,
+    /// the way a phone IME has its candidates. With no room above on screen
+    /// it docks under the keyboard's bottom edge instead. Returns true when
+    /// docked above (so the top corners round and the bottom stays square).
     @discardableResult
     private func positionSuggestionPanel(_ panel: NSPanel, relativeTo keyboard: NSWindow, size: NSSize) -> Bool {
         let kf = keyboard.frame
         let visible = (keyboard.screen ?? NSScreen.main)?.visibleFrame ?? kf
         let spaceBelow = kf.minY - visible.minY
         let spaceAbove = visible.maxY - kf.maxY
-        // Prefer the side that fits the whole balloon; otherwise the roomier side.
-        let below: Bool
-        if spaceBelow >= size.height { below = true }
-        else if spaceAbove >= size.height { below = false }
-        else { below = spaceBelow >= spaceAbove }
-        // Gap equal to the tail height (padding * 0.7).
-        let gap: CGFloat = 2
-        var y = below ? (kf.minY - gap - size.height) : (kf.maxY + gap)
-        y = max(visible.minY, min(y, visible.maxY - size.height))
-        panel.setFrame(NSRect(x: kf.minX + kf.width / 3, y: y, width: size.width, height: size.height), display: true)
-        return below
+        let above: Bool
+        if spaceAbove >= size.height { above = true }
+        else if spaceBelow >= size.height { above = false }
+        else { above = spaceAbove >= spaceBelow }
+        let y = above ? kf.maxY : kf.minY - size.height
+        panel.setFrame(NSRect(x: kf.minX, y: y, width: size.width, height: size.height), display: true)
+        return above
     }
 
     private func observeKeyboardMove() {
@@ -2485,7 +2488,9 @@ class ViewController: NSViewController {
 
     @objc private func keyboardMoved() {
         guard let panel = suggestionPanel, panel.isVisible, !currentSuggestions.isEmpty else { return }
-        if balloonIsGreetings { showGreetings() } else { showSuggestions(currentSuggestions) }
+        // Keep the strip on the moved keyboard, with the same candidates and
+        // the same kind of show (九宫格 candidates, words, or saved phrases).
+        showBalloon(currentSuggestions, prefixLength: balloonPrefixLength, greetings: balloonIsGreetings)
     }
 
     /// The key typed right after a suggestion was picked with its space: if it

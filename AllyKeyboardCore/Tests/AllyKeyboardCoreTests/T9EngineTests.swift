@@ -78,4 +78,40 @@ final class T9EngineTests: XCTestCase {
             XCTAssertTrue(ids.contains(key), "missing \(key)")
         }
     }
+
+    /// The 123 page is a phone-style digit pad: 1–9 in a 3×3 grid with 0 under
+    /// them, no symbols of its own, and the same four-row width as the rest of
+    /// the compact keyboard so the window keeps its size.
+    func testNumberPageIsADigitPadAndTheSymbolsLiveOnTheSymbolPage() {
+        let number = KeyboardLayout.numberPage
+        XCTAssertEqual(number.rows.count, 4)
+        XCTAssertFalse(number.rowsAreUneven, "\(number.rowWidths)")
+        XCTAssertEqual(number.problems, [])
+
+        let digits = number.rows.prefix(3).map { $0.prefix(3).map(\.action.legacyID) }
+        XCTAssertEqual(digits, [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]])
+        XCTAssertEqual(number.rows[3][1].action.legacyID, "0")
+        for row in number.rows {
+            for key in row {
+                if case .literal(let s) = key.action {
+                    XCTAssertTrue(s.count == 1 && (s.first?.isNumber ?? false), "not a digit: \(s)")
+                }
+            }
+        }
+        let ids = Set(number.rows.joined().map(\.action.legacyID))
+        for gone in ["SymbolPage", "LangSwitch"] { XCTAssertFalse(ids.contains(gone), gone) }
+        for key in ["ReturnFromPage", "Space", "Backspace", "Return"] {
+            XCTAssertTrue(ids.contains(key), "missing \(key)")
+        }
+
+        // What the 123 page handed over — the symbols it used to carry — is on
+        // the 符号 page now.
+        let symbols = Set(KeyboardLayout.symbolKey.rows.joined().compactMap { key -> String? in
+            if case .literal(let s) = key.action { return s }
+            return nil
+        })
+        for s in ["$", "*", "-", "¥", "£", "€", "：", "；"] {
+            XCTAssertTrue(symbols.contains(s), "missing symbol \(s)")
+        }
+    }
 }

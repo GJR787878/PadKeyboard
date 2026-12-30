@@ -93,14 +93,15 @@ extension KeyboardLayout {
     }()
 
     /// The 符号 page: three rows of symbols and a bottom row that goes back
-    /// (green ← 返回), to the 123 page, Space, 中/英 and Return.
+    /// (green ← 返回), to the 123 page, Space, 中/英 and Return. Every symbol
+    /// lives here now — the 123 page is digits only.
     public static let symbolKey: KeyboardLayout = {
         func sym(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, fontScale: 0.85) }
         return KeyboardLayout(id: symbolKeyID, name: "符号", rows: [
-            ["#", "%", "&", "+", "《", "》", "「", "」", "~", "^"].map(sym),
-            ["_", "—", ";", "/", ":", "(", ")", "@", "\u{201C}", "\u{201D}"].map(sym),
+            ["#", "$", "%", "&", "*", "+", "-", "@", "(", ")"].map(sym),
+            ["¥", "£", "€", "《", "》", "「", "」", "\u{201C}", "\u{201D}", "；"].map(sym),
             [KeySpec(.command(.numberPage), label: "123", width: 1.5, fontScale: 0.7)]
-                + ["。", "，", "、", "？", "！", "…", "·"].map(sym)
+                + ["。", "，", "、", "？", "！", "…", "："].map(sym)
                 + [KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.85)],
             [KeySpec(.command(.returnFromPage), label: "← 返回", width: 2.0, fontScale: 0.7, colored: true),
              KeySpec(.command(.numberPage), label: "123", width: 1.5, fontScale: 0.7),
@@ -110,21 +111,24 @@ extension KeyboardLayout {
         ], geometry: compactGeometry)
     }()
 
-    /// The 123 page: digits on top, the usual signs under them, and a bottom
-    /// row with 符号, Space, 中/英, 返回 and Return.
+    /// The 123 page: a phone-style numeric 九宫格 — 1–9 in a 3×3 grid, 0 in the
+    /// middle of the bottom row with 返回 and ⌫ at its sides, and the right
+    /// column carrying ⌫ / 换行 / green 搜索 the way the 九宫格 keyboard has it.
+    /// Only digits live here; the symbols are all on the 符号 page.
+    ///
+    /// Four equal columns of 2.5 key widths make 10 — the width the 符号 page
+    /// and the 九宫格 fill, so the window does not change size on the way in.
     public static let numberPage: KeyboardLayout = {
-        func lit(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, fontScale: 0.88) }
+        func digit(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, width: 2.5, fontScale: 1.0) }
         return KeyboardLayout(id: numberPageID, name: "123", rows: [
-            (1...9).map { lit(String($0)) } + [lit("0")],
-            ["@", "#", "$", "%", "&", "*", "-", "+", "(", ")"].map(lit),
-            [KeySpec(.command(.symbolPage), label: "符号", width: 1.5, fontScale: 0.65)]
-                + ["¥", "£", "€", "《", "》", "：", "；"].map(lit)
-                + [KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.85)],
-            [KeySpec(.command(.symbolPage), label: "符号", width: 2.0, fontScale: 0.62),
-             KeySpec(.key(.space), label: "空格", width: 3.5, fontScale: 0.62),
-             KeySpec(.command(.languageSwitch), label: "中英", width: 1.5, fontScale: 0.56),
-             KeySpec(.command(.returnFromPage), label: "返回", width: 1.5, fontScale: 0.62),
-             KeySpec(.key(.returnKey), icon: "return", width: 1.5, fontScale: 0.9)],
+            (1...3).map { digit(String($0)) } + [KeySpec(.key(.backspace), icon: "delete.backward", width: 2.5, fontScale: 0.9)],
+            (4...6).map { digit(String($0)) } + [KeySpec(.key(.returnKey), label: "换行", width: 2.5, fontScale: 0.62)],
+            (7...9).map { digit(String($0)) } + [KeySpec(.key(.returnKey), label: "搜索", width: 2.5, fontScale: 0.66,
+                                                       colored: true, rowSpan: 2)],
+            [KeySpec(.command(.returnFromPage), label: "← 返回", width: 2.5, fontScale: 0.66, colored: true),
+             digit("0"),
+             KeySpec(.key(.space), label: "空格", width: 2.5, fontScale: 0.62),
+             KeySpec(.spacer, width: 2.5)],    // under 搜索, which spans rows 3–4
         ], geometry: compactGeometry)
     }()
 
