@@ -46,7 +46,7 @@ final class FocusWatcher {
         kAXApplicationRole, kAXWindowRole, kAXSheetRole, kAXDrawerRole,
         kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXMenuButtonRole,
         kAXMenuItemRole, kAXPopUpButtonRole, kAXSliderRole, kAXScrollBarRole,
-        kAXStaticTextRole, kAXImageRole, kAXLinkRole,
+        kAXStaticTextRole, kAXImageRole, "AXLink",
     ]
 
     /// How far to climb the parent chain for a text control that is wrapped in
@@ -70,7 +70,8 @@ final class FocusWatcher {
             return
         }
         detach()
-        guard let app, let pid, pid != ProcessInfo.processInfo.processIdentifier else { return }
+        guard let pid = app?.processIdentifier,
+              pid != ProcessInfo.processInfo.processIdentifier else { return }
         guard AXIsProcessTrusted() else { return }
         observedPID = pid
 
