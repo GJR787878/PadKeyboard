@@ -26,11 +26,16 @@ extension KeyboardLayout {
     /// The 九宫格 (T9) layout: phone-style digits that type Chinese through
     /// `T9Engine`, driven by the keyboard itself rather than the system IME.
     public static let nineKeyID = UUID(uuidString: "00000000-0000-0000-0000-000000009A9E")!
+    /// The symbols page the 九宫格 and the 123 page open (`Command.symbolPage`).
+    public static let symbolKeyID = UUID(uuidString: "00000000-0000-0000-0000-0000000A5B01")!
+    /// The 123 page the 九宫格 and the symbols page open (`Command.numberPage`).
+    public static let numberPageID = UUID(uuidString: "00000000-0000-0000-0000-0000000E1234")!
 
     /// The built-ins, default first.
     public static let accessibilityKeyboardID = UUID(uuidString: "00000000-0000-0000-0000-0000000ACCE5")!
     public static let builtIns: [KeyboardLayout] = [standard, standardMultilingual, extended,
-                                                    accessibilityKeyboard(id: accessibilityKeyboardID), nineKey]
+                                                    accessibilityKeyboard(id: accessibilityKeyboardID), nineKey,
+                                                    symbolKey, numberPage]
 
     public var isBuiltIn: Bool { KeyboardLayout.builtIns.contains { $0.id == id } }
 
@@ -46,37 +51,108 @@ extension KeyboardLayout {
     public static let standard = leaner(leaving: [.command(.languageSwitch)],
                                         id: standardID, name: "Standard")
 
-    /// Standard with the language key back, and without the screenshot key.
-    public static let standardMultilingual = leaner(leaving: [.command(.screenshot)],
-                                                    id: standardMultilingualID, name: "Standard Multilingual")
-
-    /// The 九宫格 (T9) keyboard: 2–9 carry ABC…WXYZ, 0 is space, 1 punctuation,
-    /// with backspace, Return, language and layout keys around them. Its digit
-    /// keys are literals on purpose — they type Chinese through `T9Engine`
-    /// (wired in ViewController), not the digits themselves.
-    public static let nineKey: KeyboardLayout = {
+    /// The compact geometry the 九宫格, its 26-key pair and the 符号 / 123
+    /// pages share, so switching between them never resizes the window: at
+    /// 100% (scale 1.2) the window comes out about 287 × 244 pt, the floating
+    /// phone keyboard of a tablet.
+    static let compactGeometry: Geometry = {
         var g = Geometry()
-        g.keyWidth = 54
-        g.keyHeight = 42
-        g.keySpacing = 4
-        g.rowSpacing = 4
-        g.padding = 10
-        func digit(_ n: String, _ letters: String) -> KeySpec {
-            KeySpec(.character(n), label: n, secondary: letters)
+        g.keyWidth = 20
+        g.keyHeight = 33.9
+        g.keySpacing = 3
+        g.rowSpacing = 3
+        g.padding = 6
+        return g
+    }()
+
+    /// The 26-key pair of the 九宫格: ten columns, qwerty with a short home
+    /// row, and a bottom row of 123, a punctuation key, Space, 中/英 and the
+    /// green 搜索. Same geometry as the 九宫格, so the window keeps its size
+    /// when 中/英 switches between the two.
+    public static let standardMultilingual: KeyboardLayout = {
+        func letter(_ id: String) -> KeySpec {
+            KeySpec(.character(id), label: id.lowercased(), fontScale: 0.78)
         }
+        let top = "QWERTYUIOP".map { letter(String($0)) }
+        let home: [KeySpec] = [KeySpec(.spacer, width: 0.5)]
+            + "ASDFGHJKL".map { letter(String($0)) } + [KeySpec(.spacer, width: 0.5)]
+        let bottom: [KeySpec] = [
+            KeySpec(.modifier(.shift), icon: "shift", width: 1.5, fontScale: 0.9),
+        ] + "ZXCVBNM".map { letter(String($0)) } + [
+            KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.9),
+        ]
+        let last: [KeySpec] = [
+            KeySpec(.command(.numberPage), label: "123", width: 2.0, fontScale: 0.7),
+            KeySpec(.literal("，"), label: "，", width: 0.85, fontScale: 0.9),
+            KeySpec(.key(.space), label: "空格", width: 3.8, fontScale: 0.62),
+            KeySpec(.command(.languageSwitch), label: "中英", width: 1.15, fontScale: 0.56),
+            KeySpec(.key(.returnKey), label: "搜索", width: 2.2, fontScale: 0.72, colored: true),
+        ]
+        return KeyboardLayout(id: standardMultilingualID, name: "Standard Multilingual",
+                              rows: [top, home, bottom, last], geometry: compactGeometry)
+    }()
+
+    /// The 符号 page: three rows of symbols and a bottom row that goes back
+    /// (green ← 返回), to the 123 page, Space, 中/英 and Return.
+    public static let symbolKey: KeyboardLayout = {
+        func sym(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, fontScale: 0.85) }
+        return KeyboardLayout(id: symbolKeyID, name: "符号", rows: [
+            ["#", "%", "&", "+", "《", "》", "「", "」", "~", "^"].map(sym),
+            ["_", "—", ";", "/", ":", "(", ")", "@", "\u{201C}", "\u{201D}"].map(sym),
+            [KeySpec(.command(.numberPage), label: "123", width: 1.5, fontScale: 0.7)]
+                + ["。", "，", "、", "？", "！", "…", "·"].map(sym)
+                + [KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.85)],
+            [KeySpec(.command(.returnFromPage), label: "← 返回", width: 2.0, fontScale: 0.7, colored: true),
+             KeySpec(.command(.numberPage), label: "123", width: 1.5, fontScale: 0.7),
+             KeySpec(.key(.space), label: "空格", width: 3.5, fontScale: 0.62),
+             KeySpec(.command(.languageSwitch), label: "中英", width: 1.5, fontScale: 0.56),
+             KeySpec(.key(.returnKey), icon: "return", width: 1.5, fontScale: 0.9)],
+        ], geometry: compactGeometry)
+    }()
+
+    /// The 123 page: digits on top, the usual signs under them, and a bottom
+    /// row with 符号, Space, 中/英, 返回 and Return.
+    public static let numberPage: KeyboardLayout = {
+        func lit(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, fontScale: 0.88) }
+        return KeyboardLayout(id: numberPageID, name: "123", rows: [
+            (1...9).map { lit(String($0)) } + [lit("0")],
+            ["@", "#", "$", "%", "&", "*", "-", "+", "(", ")"].map(lit),
+            [KeySpec(.command(.symbolPage), label: "符号", width: 1.5, fontScale: 0.65)]
+                + ["¥", "£", "€", "《", "》", "：", "；"].map(lit)
+                + [KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.85)],
+            [KeySpec(.command(.symbolPage), label: "符号", width: 2.0, fontScale: 0.62),
+             KeySpec(.key(.space), label: "空格", width: 3.5, fontScale: 0.62),
+             KeySpec(.command(.languageSwitch), label: "中英", width: 1.5, fontScale: 0.56),
+             KeySpec(.command(.returnFromPage), label: "返回", width: 1.5, fontScale: 0.62),
+             KeySpec(.key(.returnKey), icon: "return", width: 1.5, fontScale: 0.9)],
+        ], geometry: compactGeometry)
+    }()
+
+    /// The 九宫格 (T9) keyboard, as the floating phone keyboard of a tablet:
+    /// a column of punctuation on the left (，。？), ABC…WXYZ on 2–9, ⌫ and 换行
+    /// on the right, and a tall green 搜索 standing over the last two rows.
+    /// The bottom row: 符号, 123, 空格, 中/英. Its digit keys type Chinese
+    /// through `T9Engine` (wired in ViewController), not the digits themselves.
+    public static let nineKey: KeyboardLayout = {
+        func t9(_ digit: String, _ letters: String, _ scale: Double) -> KeySpec {
+            KeySpec(.character(digit), label: letters, fontScale: scale)
+        }
+        func punct(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, width: 0.85, fontScale: 0.8) }
         return KeyboardLayout(id: nineKeyID, name: "九宫格", rows: [
-            [KeySpec(.character("1"), label: "1", secondary: "，。？"),
-             digit("2", "ABC"), digit("3", "DEF"),
-             KeySpec(.key(.backspace), icon: "delete.backward", fontScale: 1.15)],
-            [digit("4", "GHI"), digit("5", "JKL"), digit("6", "MNO"),
-             KeySpec(.key(.returnKey), icon: "return")],
-            [digit("7", "PQRS"), digit("8", "TUV"), digit("9", "WXYZ"),
-             KeySpec(.character("."), label: "。")],
-            [KeySpec(.command(.nextLayout), label: "键盘"),
-             KeySpec(.key(.space), label: "空格"),
-             KeySpec(.character(","), label: "，"),
-             KeySpec(.command(.languageSwitch), icon: "globe")],
-        ], geometry: g)
+            [punct("，"), KeySpec(.command(.symbolPage), label: "@#", fontScale: 0.72),
+             t9("2", "ABC", 0.72), t9("3", "DEF", 0.72),
+             KeySpec(.key(.backspace), icon: "delete.backward", width: 0.85, fontScale: 0.9)],
+            [punct("。"), t9("4", "GHI", 0.72), t9("5", "JKL", 0.72), t9("6", "MNO", 0.72),
+             KeySpec(.key(.returnKey), label: "换行", width: 0.85, fontScale: 0.62)],
+            [punct("？"), t9("7", "PQRS", 0.6), t9("8", "TUV", 0.72), t9("9", "WXYZ", 0.66),
+             KeySpec(.key(.returnKey), label: "搜索", width: 0.85, fontScale: 0.66,
+                     colored: true, rowSpan: 2)],
+            [KeySpec(.command(.symbolPage), label: "符号", width: 0.85, fontScale: 0.62),
+             KeySpec(.command(.numberPage), label: "123", width: 0.85, fontScale: 0.7),
+             KeySpec(.key(.space), label: "空格", width: 1.3, fontScale: 0.62),
+             KeySpec(.command(.languageSwitch), label: "中英", width: 0.85, fontScale: 0.56),
+             KeySpec(.spacer, width: 0.85)],
+        ], geometry: compactGeometry)
     }()
 
     /// Extended without the Windows-style page column and one more key of the

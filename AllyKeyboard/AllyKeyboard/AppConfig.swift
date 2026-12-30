@@ -131,6 +131,8 @@ enum AppConfig {
         static let keyPressed  = NSColor(red: 0.72, green: 0.13, blue: 0.13, alpha: 1)
         /// Key — active/toggled (e.g. Shift on) — systemRed, matching ally-clicker's active panel
         static let keyActive   = NSColor.systemRed
+        /// The green accent key of the compact layouts — 搜索, ← 返回.
+        static let keyAccent   = NSColor(red: 0.36, green: 0.79, blue: 0.59, alpha: 1)
     }
 
     // MARK: - Layout (base values at scale = 1.0)

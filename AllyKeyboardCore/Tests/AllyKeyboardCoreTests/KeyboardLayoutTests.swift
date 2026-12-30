@@ -30,14 +30,12 @@ final class KeyboardLayoutTests: XCTestCase {
         ["Ctrl@1.5", "Alt@1.5", "Cmd@1.5", "Space@4.0", "Cmd@1.5", "HideKeyboard@1.5", "Translate", "ArrowLeft", "ArrowDown", "ArrowRight"],
     ]
 
-    /// Standard Multilingual: the language key back, the screenshot key out.
+    /// Standard Multilingual: the compact 26-key pair of the 九宫格 (v2.4).
     private let expectedStandardMultilingual: [[String]] = [
-        ["Escape@1.5", "Hi", "AppSwitcher", "@", "!", "?", ".", ",", "-", "+", "=", "Mute", "VolumeDown", "VolumeUp", "LangSwitch"],
-        ["`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Backspace@1.5", "Cmd+C"],
-        ["Tab@1.5", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\", "Cmd+X"],
-        ["CapsLock@1.75", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Return@1.75", "Cmd+V"],
-        ["Shift@2.25", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift@1.25", "ArrowUp", "Cmd+Z"],
-        ["Ctrl@1.5", "Alt@1.5", "Cmd@1.5", "Space@4.0", "Cmd@1.5", "HideKeyboard@1.5", "Translate", "ArrowLeft", "ArrowDown", "ArrowRight"],
+        ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+        ["__spacer__@0.5", "A", "S", "D", "F", "G", "H", "J", "K", "L", "__spacer__@0.5"],
+        ["Shift@1.5", "Z", "X", "C", "V", "B", "N", "M", "Backspace@1.5"],
+        ["NumberPage@2.0", "，@0.85", "Space@3.8", "LangSwitch@1.15", "Return@2.2"],
     ]
 
     private func ids(_ layout: KeyboardLayout) -> [[String]] {
@@ -82,10 +80,11 @@ final class KeyboardLayoutTests: XCTestCase {
     func testBuiltInsHaveFixedIDsAndNoProblems() {
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.id),
                        [KeyboardLayout.standardID, KeyboardLayout.standardMultilingualID, KeyboardLayout.extendedID,
-                        KeyboardLayout.accessibilityKeyboardID, KeyboardLayout.nineKeyID])
+                        KeyboardLayout.accessibilityKeyboardID, KeyboardLayout.nineKeyID,
+                        KeyboardLayout.symbolKeyID, KeyboardLayout.numberPageID])
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.name),
-                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格"])
-        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 5)
+                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "符号", "123"])
+        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 7)
         for layout in KeyboardLayout.builtIns { XCTAssertEqual(layout.problems, [], layout.name) }
     }
 

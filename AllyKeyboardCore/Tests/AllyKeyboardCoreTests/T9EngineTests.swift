@@ -71,10 +71,10 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(layout.name, "九宫格")
         XCTAssertTrue(KeyboardLayout.builtIns.contains(layout))
         XCTAssertEqual(layout.problems, [])
-        // 2–9, space, backspace, return, layout and language keys are there.
+        // 2–9, space, backspace, return, language and page keys are there.
         let ids = Set(layout.rows.joined().map(\.action.legacyID))
         for digit in "23456789" { XCTAssertTrue(ids.contains(String(digit)), "missing \(digit)") }
-        for key in ["Space", "Backspace", "Return", "NextLayout", "LangSwitch"] {
+        for key in ["Space", "Backspace", "Return", "LangSwitch", "SymbolPage", "NumberPage"] {
             XCTAssertTrue(ids.contains(key), "missing \(key)")
         }
     }

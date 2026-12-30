@@ -212,10 +212,14 @@ public struct KeySpec: Codable, Equatable {
     /// keyboard. A top half followed by a bottom half share one place, ↑ over
     /// ↓; nil is the whole height.
     public var half: KeyHalf?
+    /// How many rows the key stands tall: 2 is one row and the gap and the row
+    /// under it — the tall 搜索 key of the 九宫格. 1 is an ordinary key.
+    public var rowSpan: Int
 
     public init(_ action: KeyAction, label: String? = nil, secondary: String? = nil,
                 icon: String? = nil, width: Double = 1, fontScale: Double = 1, colored: Bool = false,
-                phrases: [String]? = nil, secondIcon: String? = nil, half: KeyHalf? = nil) {
+                phrases: [String]? = nil, secondIcon: String? = nil, half: KeyHalf? = nil,
+                rowSpan: Int = 1) {
         self.action = action
         self.label = label
         self.secondary = secondary
@@ -226,6 +230,7 @@ public struct KeySpec: Codable, Equatable {
         self.phrases = phrases
         self.secondIcon = secondIcon
         self.half = half
+        self.rowSpan = rowSpan
     }
 
     /// The text on the key when it has no icon. A blank key without a label
@@ -246,7 +251,7 @@ public struct KeySpec: Codable, Equatable {
 
     // Readable files: defaults are left out, and missing keys take them.
     private enum CodingKeys: String, CodingKey {
-        case action, label, secondary, icon, secondIcon, width, fontScale, colored, phrases, half
+        case action, label, secondary, icon, secondIcon, width, fontScale, colored, phrases, half, rowSpan
     }
 
     public init(from decoder: Decoder) throws {
@@ -261,6 +266,7 @@ public struct KeySpec: Codable, Equatable {
         colored = try c.decodeIfPresent(Bool.self, forKey: .colored) ?? false
         phrases = try c.decodeIfPresent([String].self, forKey: .phrases)
         half = try c.decodeIfPresent(KeyHalf.self, forKey: .half)
+        rowSpan = ((try c.decodeIfPresent(Int.self, forKey: .rowSpan)) ?? 1).clamped(to: 1...4)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -275,6 +281,7 @@ public struct KeySpec: Codable, Equatable {
         if colored { try c.encode(colored, forKey: .colored) }
         try c.encodeIfPresent(phrases, forKey: .phrases)
         try c.encodeIfPresent(half, forKey: .half)
+        if rowSpan != 1 { try c.encode(rowSpan, forKey: .rowSpan) }
     }
 }
 
@@ -363,7 +370,9 @@ public enum Command: String, Codable, CaseIterable {
          resizeWidth = "ResizeWidth", resizeHeight = "ResizeHeight",
          nextLayout = "NextLayout", chooseLayout = "ChooseLayout",
          openSettings = "OpenSettings", missionControl = "MissionControl",
-         spotlight = "Spotlight", launchpad = "Launchpad"
+         spotlight = "Spotlight", launchpad = "Launchpad",
+         symbolPage = "SymbolPage", numberPage = "NumberPage",
+         returnFromPage = "ReturnFromPage"
 }
 
 /// A chord: a virtual key code with modifiers held.

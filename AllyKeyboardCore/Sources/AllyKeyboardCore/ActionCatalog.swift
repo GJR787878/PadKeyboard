@@ -51,7 +51,11 @@ public enum ActionCatalog {
 
     /// Characters typed as they are, whatever the input language.
     public static let text = ActionGroup(title: "Text", choices:
-        ["@", "!", "?", ".", ",", "-", "+", "=", ":", ";", "\"", "'", "(", ")", "/", "*", "#", "$", "%", "&", "_"]
+        ["@", "!", "?", ".", ",", "-", "+", "=", ":", ";", "\"", "'", "(", ")", "/", "*", "#", "$", "%", "&", "_",
+         "~", "^", "[", "]", "{", "}", "<", ">", "|", "\\", "`", "—", "·", "…", "\u{201C}", "\u{201D}",
+         "¥", "£", "€", "《", "》", "「", "」", "、", "：", "；",
+         "。", "，", "？", "！",
+         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
             .map { ActionChoice($0, KeySpec(.literal($0), label: $0)) })
 
     public static let editing = ActionGroup(title: "Editing", choices: [
@@ -132,6 +136,9 @@ public enum ActionCatalog {
         ActionChoice("Settings", KeySpec(.command(.openSettings), icon: "gearshape")),
         ActionChoice("Window Width", KeySpec(.command(.resizeWidth), icon: "resize-width-icon")),
         ActionChoice("Window Height", KeySpec(.command(.resizeHeight), icon: "resize-height-icon")),
+        ActionChoice("Symbols Page", KeySpec(.command(.symbolPage), label: "符号")),
+        ActionChoice("123 Page", KeySpec(.command(.numberPage), label: "123")),
+        ActionChoice("Back from Page", KeySpec(.command(.returnFromPage), label: "← 返回")),
     ])
 
     public static let gaps = ActionGroup(title: "Empty", choices: [

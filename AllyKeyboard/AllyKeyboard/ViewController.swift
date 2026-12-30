@@ -591,6 +591,8 @@ class ViewController: NSViewController {
         var secondImage: String?
         /// Half the row's height (`KeySpec.half`).
         var half: KeyHalf?
+        /// How many rows the key stands tall (`KeySpec.rowSpan`).
+        let rowSpan: Int
 
         init(_ id: String,
              title: String? = nil,
@@ -599,7 +601,8 @@ class ViewController: NSViewController {
              w: CGFloat = 1.0,
              fontScale: CGFloat = 1.0,
              fixed: Bool = false,
-             colored: Bool = false) {
+             colored: Bool = false,
+             rowSpan: Int = 1) {
             self.id              = id
             self.title           = title ?? id
             self.secondary       = secondary
@@ -608,6 +611,7 @@ class ViewController: NSViewController {
             self.fontScale       = fontScale
             self.fixed           = fixed
             self.colored         = colored
+            self.rowSpan         = rowSpan
         }
 
         /// An empty, non-interactive gap used to keep rows aligned.
@@ -622,7 +626,7 @@ class ViewController: NSViewController {
             if case .literal = spec.action { isLiteral = true } else { isLiteral = false }
             self.init(spec.action.legacyID, title: spec.title, secondary: spec.secondary,
                       image: spec.icon, w: CGFloat(spec.width), fontScale: CGFloat(spec.fontScale),
-                      fixed: isLiteral, colored: spec.colored)
+                      fixed: isLiteral, colored: spec.colored, rowSpan: max(1, spec.rowSpan))
             action = spec.action
             phrases = spec.phrases
             secondImage = spec.secondIcon
@@ -1007,6 +1011,21 @@ class ViewController: NSViewController {
     /// keyboard keeps one window size for both, as a tablet keyboard does.
     private var isQwertyPairLayout: Bool { layout.id == KeyboardLayout.standardMultilingualID }
 
+    /// The 符号 and 123 pages opened from the 九宫格 / 26-key / each other.
+    private var isPageLayout: Bool {
+        layout.id == KeyboardLayout.symbolKeyID || layout.id == KeyboardLayout.numberPageID
+    }
+    /// The layouts whose 中/英 goes to the 26-key side: 九宫格 and its pages.
+    private var isChineseSideLayout: Bool { isNineKeyLayout || isPageLayout }
+    /// Where `← 返回` on a page goes back to (set by `openPage`).
+    private var pageReturnLayoutID: UUID?
+
+    /// Open the 符号 or 123 page, remembering the layout to come back to.
+    private func openPage(_ id: UUID) {
+        if !isPageLayout { pageReturnLayoutID = layout.id }
+        switchLayout(to: id)
+    }
+
     /// Natural content size of a layout (no stretching), at the current scale
     /// and bar settings.
     private func naturalContentSize(of layout: KeyboardLayout) -> NSSize {
@@ -1043,8 +1062,12 @@ class ViewController: NSViewController {
         let bars = (dragBarHeight + statusBarH) / scale
         let rows = CGFloat(l.rows.count)
         guard rows > 0 else { return l }
-        let cols = CGFloat(l.rows.map(\.count).max() ?? 1)
-        let kw = (w - 2 * g.padding - (cols - 1) * g.keySpacing) / cols
+        // A row's width in key widths (placements(inRow:) counts the same
+        // way): the 九宫格's rows sum 4.7, not 5 — widths 0.85 and 1.3 on the
+        // sides and the bottom row.
+        let cols = CGFloat(l.rowWidths.max() ?? 1)
+        guard cols > 0 else { return l }
+        let kw = (w - 2 * g.padding + g.keySpacing) / cols - g.keySpacing
         let kh = (h - 2 * g.padding - bars - (rows - 1) * g.rowSpacing) / rows
         if kw > 0 { l.geometry.keyWidth = kw }
         if kh > 0 { l.geometry.keyHeight = kh }
@@ -1498,8 +1521,14 @@ class ViewController: NSViewController {
                     frame.size.height = CGFloat(span.height)
                     frame.origin.y = y + keyHeight - CGFloat(span.fromTop + span.height)   // the window counts from below
                 }
+                // A tall key (九宫格's 搜索) stands over its row and the one below.
+                if key.rowSpan > 1 {
+                    frame.size.height = keyHeight * CGFloat(key.rowSpan) + rowSpacing * CGFloat(key.rowSpan - 1)
+                }
                 let btn = KeyButton(frame: frame)
                 btn.identifier = NSUserInterfaceItemIdentifier(key.id)
+                // A coloured key without an icon (搜索, ← 返回) is a green accent key.
+                if key.colored, key.image == nil { btn.normalColorOverride = AppConfig.Colors.keyAccent }
                 if let action = key.action { actionsByID[key.id] = action }
                 if let action = key.action, let label = FnLayer.label(for: action) {
                     fnLabelButtons.append((btn, label))
@@ -1739,9 +1768,9 @@ class ViewController: NSViewController {
         }
 
         if key == "LangSwitch" {
-            // 平板式的中/英切换：九宫格 ⇄ 26 键英文，窗口大小不变。其它布局
-            // 保留原来的系统输入源切换。
-            if isNineKeyLayout {
+            // 平板式的中/英切换：九宫格（及符号/123 页）⇄ 26 键英文，窗口大小
+            // 不变。其它布局保留原来的系统输入源切换。
+            if isChineseSideLayout {
                 InputSourceSwitcher.selectEnglishLayout()
                 switchLayout(to: KeyboardLayout.standardMultilingualID)
                 return true
@@ -1752,6 +1781,16 @@ class ViewController: NSViewController {
             }
             InputSourceSwitcher.selectNext()
             refreshForCurrentLayout()
+            return true
+        }
+
+        // 符号 / 123 页：翻页与返回（窗口大小不变）。
+        if key == Command.symbolPage.rawValue { openPage(KeyboardLayout.symbolKeyID); return true }
+        if key == Command.numberPage.rawValue { openPage(KeyboardLayout.numberPageID); return true }
+        if key == Command.returnFromPage.rawValue {
+            let back = pageReturnLayoutID ?? KeyboardLayout.nineKeyID
+            pageReturnLayoutID = nil
+            switchLayout(to: back)
             return true
         }
 
@@ -2214,7 +2253,8 @@ class ViewController: NSViewController {
 
     private func refreshSuggestions() {
         // The 九宫格 layout shows its own candidates; no English word balloon.
-        guard !isNineKeyLayout else { return }
+        // Nor on the 符号 / 123 pages.
+        guard !isNineKeyLayout, !isPageLayout else { return }
         // No English word balloon while a composing input method (Pinyin, …)
         // is active: the system IME shows its own candidates, and an English
         // word list floating beside the keyboard would only be in the way.
@@ -2500,9 +2540,10 @@ class ViewController: NSViewController {
 
     /// Show the flag of the current keyboard layout.
     private func updateLangFlag() {
-        // 九宫格's language key keeps its globe glyph: there it switches the
-        // keyboard 中 ⇄ 英, not the system input source.
-        guard !isNineKeyLayout else { return }
+        // 九宫格 and its pages keep their 中/英 label, and the compact 26-key
+        // pair its own 中/英: they switch the keyboard 中 ⇄ 英, not the system
+        // input source.
+        guard !isNineKeyLayout, !isPageLayout, !isQwertyPairLayout else { return }
         let source = InputSourceSwitcher.currentSource()
         for button in langSwitchButtons {
             // The glyph is replaced rather than the button's image or title:
