@@ -85,6 +85,7 @@ final class CustomStatusBar: NSView {
     private let clipboardBtn = PointerButton()
     private let minimizeBtn = PointerButton()
     private let permissionBtn = PointerButton()
+    private var toolButtons: [PointerButton] = []
 
     var onOpenSettings: (() -> Void)?
     var onOpenKeyboardMenu: (() -> Void)?
@@ -114,31 +115,10 @@ final class CustomStatusBar: NSView {
         setupMinimizeButton()
         setupPermissionButton()
 
-        var constraints: [NSLayoutConstraint] = [
-            settingsBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            settingsBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.74),
-            settingsBtn.widthAnchor.constraint(equalToConstant: 32),
-            minimizeBtn.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor),
-            minimizeBtn.widthAnchor.constraint(equalToConstant: 30),
-            minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            minimizeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            permissionBtn.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor),
-            permissionBtn.widthAnchor.constraint(equalToConstant: 26),
-            permissionBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -4),
-        ]
-        let tools = [settingsBtn, keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn]
-        for (index, button) in tools.enumerated() where index > 0 {
-            let prev = tools[index - 1]
-            constraints.append(button.leadingAnchor.constraint(equalTo: prev.trailingAnchor, constant: 4))
-            constraints.append(button.centerYAnchor.constraint(equalTo: centerYAnchor))
-            constraints.append(button.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor))
-            constraints.append(button.widthAnchor.constraint(equalTo: settingsBtn.widthAnchor))
-        }
-        constraints.append(clipboardBtn.trailingAnchor.constraint(lessThanOrEqualTo: minimizeBtn.leadingAnchor,
-                                                                  constant: -6))
-        NSLayoutConstraint.activate(constraints)
+        // The chips are laid out by hand in -layout(): NSButton's alignment-rect
+        // insets on this macOS vary per symbol, so Auto Layout used to give
+        // each icon a different-sized outer frame.
+        toolButtons = [settingsBtn, keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn]
 
         let recognizer = DirectTouchRecognizer(target: nil, action: nil)
         recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
@@ -150,8 +130,28 @@ final class CustomStatusBar: NSView {
         refreshPermission()
     }
 
+    override func layout() {
+        super.layout()
+        // Every chip — tools, minimise and the permission alert — is the same
+        // square, centred vertically, so no icon looks bigger than its peers.
+        let side = min(28, max(14, bounds.height - 8))
+        let radius = min(13, side / 2)
+        let y = (bounds.height - side) / 2
+        let gap: CGFloat = 4
+        let edge: CGFloat = 10
+        var x = edge
+        for button in toolButtons {
+            button.frame = NSRect(x: x, y: y, width: side, height: side)
+            button.layer?.cornerRadius = radius
+            x += side + gap
+        }
+        minimizeBtn.frame = NSRect(x: bounds.width - edge - side, y: y, width: side, height: side)
+        minimizeBtn.layer?.cornerRadius = radius
+        permissionBtn.frame = NSRect(x: minimizeBtn.frame.minX - gap - side, y: y, width: side, height: side)
+        permissionBtn.layer?.cornerRadius = radius
+    }
+
     private func setupToolButton(_ button: PointerButton, symbol: String, label: String, action: Selector) {
-        button.translatesAutoresizingMaskIntoConstraints = false
         button.isBordered = false
         button.imagePosition = .imageOnly
         if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) {
@@ -205,7 +205,6 @@ final class CustomStatusBar: NSView {
         minimizeBtn.layer?.cornerRadius    = 13
         minimizeBtn.layer?.backgroundColor = AppConfig.Colors.layoutChipBg.darkCGColor
         minimizeBtn.layer?.masksToBounds   = true
-        minimizeBtn.translatesAutoresizingMaskIntoConstraints = false
         minimizeBtn.title = ""
         if let image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "隐藏键盘") {
             minimizeBtn.image = image.withSymbolConfiguration(
@@ -227,7 +226,6 @@ final class CustomStatusBar: NSView {
         permissionBtn.layer?.cornerRadius    = 12
         permissionBtn.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.88).cgColor
         permissionBtn.layer?.masksToBounds   = true
-        permissionBtn.translatesAutoresizingMaskIntoConstraints = false
         permissionBtn.isBordered = false
         permissionBtn.imagePosition = .imageOnly
         permissionBtn.title = ""

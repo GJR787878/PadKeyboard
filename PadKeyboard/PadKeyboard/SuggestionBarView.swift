@@ -51,8 +51,11 @@ final class SuggestionBarView: NSView {
 
     init(frame: NSRect, fontSize: CGFloat) {
         self.fontSize = fontSize
-        self.itemPadding = (fontSize * 0.5).rounded()
-        self.itemSpacing = (fontSize * 0.2).rounded()
+        // A candidate's visible gap to the next one is the trailing padding +
+        // itemSpacing + the next leading padding. Halve that whole gap from
+        // the old 0.5 + 0.2 + 0.5 (= 1.2 × fontSize) to 0.25 + 0.1 + 0.25.
+        self.itemPadding = (fontSize * 0.25).rounded()
+        self.itemSpacing = (fontSize * 0.1).rounded()
         self.sidePadding = (fontSize * 0.3).rounded()
         super.init(frame: frame)
         wantsLayer = true
