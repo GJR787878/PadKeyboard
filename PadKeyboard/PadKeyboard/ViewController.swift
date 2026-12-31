@@ -468,6 +468,9 @@ final class KeyButton: NSButton {
 
     private var isHovered = false
     var isActive = false { didSet { updateBackground() } }
+    /// Colour while active; nil keeps the shared key-active red. Shift uses
+    /// this to stay green while Caps Lock is on.
+    var activeColorOverride: NSColor? { didSet { updateBackground() } }
     /// Chosen with the arrow keys (a suggestion row): lit as under the pointer.
     var isPicked = false { didSet { updateBackground() } }
     /// Overrides the resting background (e.g. suggestion rows blend into the keyboard bg).
@@ -755,7 +758,8 @@ final class KeyButton: NSButton {
 
     private func updateBackground() {
         let normal = normalColorOverride ?? AppConfig.Colors.keyNormal
-        let bg = isActive ? AppConfig.Colors.keyActive : (isHovered || isPicked) ? AppConfig.Colors.keyHover : normal
+        let active = activeColorOverride ?? AppConfig.Colors.keyActive
+        let bg = isActive ? active : (isHovered || isPicked) ? AppConfig.Colors.keyHover : normal
         layer?.backgroundColor = bg.darkCGColor
     }
 
@@ -1772,6 +1776,9 @@ class ViewController: NSViewController {
         if isChineseSideLayout { InputSourceSwitcher.selectEnglishLayout() }
         // A one-shot ⇧ or ⌘ armed on the old keys would act, unlit, on the new.
         clearOneShotModifiers()
+        // Every layout opens on its lowercase face: Caps Lock is a per-layout
+        // mode, turned on only by double-tapping Shift in that layout.
+        isCapsLockOn = false
         // The suggestion bar took its font from the old keys' height.
         hideSuggestions()
         suggestionPanel?.close()
@@ -1822,7 +1829,9 @@ class ViewController: NSViewController {
     private var isShifted = false {
         didSet {
             shiftButtons.forEach {
-                $0.isActive = isShifted
+                // Caps Lock keeps Shift lit green even while the one-shot Shift
+                // is spent after the next keystroke.
+                $0.isActive = isCapsLockOn || isShifted
                 if !isShifted { $0.state = .off }
             }
             // The faces follow, as they do for Caps Lock. Without this the keys
@@ -2279,6 +2288,8 @@ class ViewController: NSViewController {
                         let cfg = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold)
                         btn.alternateImage = altImg.withSymbolConfiguration(cfg)
                     }
+                    btn.isActive = isCapsLockOn || isShifted
+                    if isCapsLockOn { btn.activeColorOverride = AppConfig.Colors.keyAccent }
                     shiftButtons.append(btn)
                 }
 
@@ -2851,6 +2862,10 @@ class ViewController: NSViewController {
     private var isCapsLockOn = false {
         didSet {
             capsButtons.forEach { $0.isActive = isCapsLockOn }
+            shiftButtons.forEach {
+                $0.isActive = isCapsLockOn || isShifted
+                $0.activeColorOverride = isCapsLockOn ? AppConfig.Colors.keyAccent : nil
+            }
             relabelForCurrentLayout()
         }
     }
@@ -3296,7 +3311,8 @@ class ViewController: NSViewController {
         (panel.contentView as? SuggestionBarView)?.setSuggestions(
             items, prefixLength: prefixLength,
             dockedAbove: dockedAbove,
-            cornerRadius: AppConfig.Layout.keyCornerRadius * scale,
+            cornerRadius: embedded ? AppConfig.Layout.windowCornerRadius
+                                   : AppConfig.Layout.keyCornerRadius * scale,
             caption: caption,
             embeddedInTopBar: embedded)
         panel.order(.above, relativeTo: keyboard.windowNumber)

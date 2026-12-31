@@ -224,6 +224,11 @@ enum AppConfig {
         static let padding:         CGFloat = 8
         /// Corner radius of key buttons
         static let keyCornerRadius: CGFloat = 5
+        /// Outer corner radius of the keyboard window itself (the titled
+        /// panel's system corner radius). The candidate strip takes over the
+        /// top bar, so its top corners must use this radius to line up with
+        /// the window silhouette instead of squaring it off.
+        static let windowCornerRadius: CGFloat = 16
         /// Font size for primary key label (e.g. letter, symbol).
         ///
         /// **Measured against the Windows keyboard the user came from**, on the

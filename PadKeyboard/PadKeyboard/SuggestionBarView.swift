@@ -101,8 +101,11 @@ final class SuggestionBarView: NSView {
         }
 
         if embeddedInTopBar {
-            layer?.cornerRadius = 0
-            layer?.maskedCorners = []
+            // The candidate strip is its own borderless panel laid over the
+            // top bar: match the keyboard window's top-corner radius so the
+            // silhouette lines up instead of poking square corners over it.
+            layer?.cornerRadius = cornerRadius
+            layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
             layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
         } else {
             layer?.cornerRadius = min(cornerRadius, bounds.height / 2)
