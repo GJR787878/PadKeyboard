@@ -2920,6 +2920,9 @@ class ViewController: NSViewController {
     }
 
     @objc private func keyboardMoved() {
+        // While a corner drag is live the window moves every frame; endCornerResize
+        // puts the suggestion strip back once, instead of rebuilding it each tick.
+        guard cornerResize == nil else { return }
         guard let panel = suggestionPanel, panel.isVisible, !currentSuggestions.isEmpty else { return }
         // Keep the strip on the moved keyboard, with the same candidates and
         // the same kind of show (九宫格 candidates, words, or saved phrases).

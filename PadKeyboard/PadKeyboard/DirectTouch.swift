@@ -129,6 +129,10 @@ final class CornerResizeHandle: NSView {
 
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The handle resizes the window itself. A custom NSView defaults to
+    /// letting AppKit drag its window on mouse-down; left on, a drag from a
+    /// top corner both resized and moved the keyboard.
+    override var mouseDownCanMoveWindow: Bool { false }
 
     /// Let a control underneath keep a tap or click; everything else (the
     /// bar backgrounds, the padding) belongs to the resize gesture.
