@@ -1072,6 +1072,27 @@ class ViewController: NSViewController {
         settingsStore.save(settings)
     }
 
+    /// Factory list when the user has not customised (or cleared) the column.
+    var currentNineKeySymbols: [String] {
+        settings.nineKeySymbols.isEmpty ? KeyboardLayout.nineKeySymbols : settings.nineKeySymbols
+    }
+
+    var currentNumberPageSymbols: [String] {
+        settings.numberPageSymbols.isEmpty ? KeyboardLayout.numberPageSymbols : settings.numberPageSymbols
+    }
+
+    func applyNineKeySymbols(_ symbols: [String]) {
+        settings.nineKeySymbols = SymbolList.sanitize(symbols)
+        settingsStore.save(settings)
+        if layout.id == KeyboardLayout.nineKeyID { buildKeyboard() }
+    }
+
+    func applyNumberPageSymbols(_ symbols: [String]) {
+        settings.numberPageSymbols = SymbolList.sanitize(symbols)
+        settingsStore.save(settings)
+        if layout.id == KeyboardLayout.numberPageID { buildKeyboard() }
+    }
+
     /// Redraw the strip after an option changed, when something is composed —
     /// so the change is seen at once, not at the next word. Covers both the
     /// 九宫格 session and the 26-key pinyin session: both read the same
@@ -2141,8 +2162,8 @@ class ViewController: NSViewController {
             let bottomY = dragBarHeight + padding + CGFloat(allRows.count - 3) * (keyHeight + rowSpacing)
             let frame = NSRect(x: x, y: bottomY, width: w, height: topY - bottomY)
             let symbols = layout.id == KeyboardLayout.numberPageID
-                ? KeyboardLayout.numberPageSymbols
-                : KeyboardLayout.nineKeySymbols
+                ? currentNumberPageSymbols
+                : currentNineKeySymbols
             let strip = SymbolScrollColumn(frame: frame, symbols: symbols, visibleRows: 3,
                                            fontSize: keyFontSizePrimary * 0.8)
             strip.onSelect = { [weak self] symbol in self?.insertSymbolFromStrip(symbol) }

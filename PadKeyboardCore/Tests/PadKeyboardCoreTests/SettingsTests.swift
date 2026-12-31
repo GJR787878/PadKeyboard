@@ -285,3 +285,32 @@ final class SettingsTests: XCTestCase {
         return d
     }
 }
+
+extension SettingsTests {
+
+    func testSymbolListsDefaultToFactoryAndRoundTripSeparately() {
+        let defaults = Settings()
+        XCTAssertEqual(defaults.nineKeySymbols, KeyboardLayout.nineKeySymbols)
+        XCTAssertEqual(defaults.numberPageSymbols, KeyboardLayout.numberPageSymbols)
+
+        let store = SettingsStore(defaults: freshDefaults(), key: "s")
+        let custom = Settings(nineKeySymbols: ["！", "？", "，"], numberPageSymbols: ["+", "-", "*"])
+        store.save(custom)
+        let loaded = store.load()
+        XCTAssertEqual(loaded.nineKeySymbols, ["！", "？", "，"])
+        XCTAssertEqual(loaded.numberPageSymbols, ["+", "-", "*"])
+    }
+
+    func testLegacySettingsWithoutSymbolListsUseFactory() throws {
+        let legacy = try JSONDecoder().decode(Settings.self, from: Data(#"{"sizePercent":100}"#.utf8))
+        XCTAssertEqual(legacy.nineKeySymbols, KeyboardLayout.nineKeySymbols)
+        XCTAssertEqual(legacy.numberPageSymbols, KeyboardLayout.numberPageSymbols)
+    }
+
+    func testSymbolListParsingKeepsOrderAndRemovesDuplicates() {
+        XCTAssertEqual(SymbolList.parse("@ % - + @"), ["@", "%", "-", "+"])
+        XCTAssertEqual(SymbolList.parse("，。？！"), ["，", "。", "？", "！"])
+        XCTAssertEqual(SymbolList.parse("  "), [])
+        XCTAssertEqual(SymbolList.format(["@", "%", "-"]), "@ % -")
+    }
+}

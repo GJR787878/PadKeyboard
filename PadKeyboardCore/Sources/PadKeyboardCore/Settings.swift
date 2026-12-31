@@ -193,6 +193,14 @@ public struct Settings: Codable, Equatable {
     /// Show the pinyin of what is typed above the 九宫格 candidates.
     public var t9ShowsPinyin: Bool
 
+    /// Custom symbol order for the 九宫格's left scrollable column. Empty means
+    /// the factory list (`KeyboardLayout.nineKeySymbols`).
+    public var nineKeySymbols: [String]
+
+    /// Custom symbol order for the 123 page's left scrollable column. Empty
+    /// means the factory list (`KeyboardLayout.numberPageSymbols`).
+    public var numberPageSymbols: [String]
+
     /// Allowed number of 九宫格 candidates.
     public static let t9CandidateLimitRange = 6...48
 
@@ -269,7 +277,9 @@ public struct Settings: Codable, Equatable {
                 t9FuzzyPinyin: Bool = false,
                 t9Traditional: Bool = false,
                 t9LearnWords: Bool = true,
-                t9ShowsPinyin: Bool = true) {
+                t9ShowsPinyin: Bool = true,
+                nineKeySymbols: [String] = KeyboardLayout.nineKeySymbols,
+                numberPageSymbols: [String] = KeyboardLayout.numberPageSymbols) {
         self.sizePercent = Settings.clampPercent(sizePercent)   // didSet does not run in init
         self.showSuggestions = showSuggestions
         self.learnWords = learnWords
@@ -308,6 +318,8 @@ public struct Settings: Codable, Equatable {
         self.t9Traditional = t9Traditional
         self.t9LearnWords = t9LearnWords
         self.t9ShowsPinyin = t9ShowsPinyin
+        self.nineKeySymbols = SymbolList.sanitize(nineKeySymbols)
+        self.numberPageSymbols = SymbolList.sanitize(numberPageSymbols)
     }
 
     public static func clampPercent(_ percent: Int) -> Int {
@@ -375,7 +387,8 @@ public struct Settings: Codable, Equatable {
              appPanelHoverZoom, appPanelOutlineWidth, appPanelOutlineGap,
              appPanelIconSpacing, appPanelEdgeSpacing,
              t9CandidateLimit, t9FuzzyPinyin, t9Traditional,
-             t9LearnWords, t9ShowsPinyin
+             t9LearnWords, t9ShowsPinyin,
+             nineKeySymbols, numberPageSymbols
     }
 
     public init(from decoder: Decoder) throws {
@@ -437,5 +450,9 @@ public struct Settings: Codable, Equatable {
         self.t9Traditional = try c.decodeIfPresent(Bool.self, forKey: .t9Traditional) ?? false
         self.t9LearnWords = try c.decodeIfPresent(Bool.self, forKey: .t9LearnWords) ?? true
         self.t9ShowsPinyin = try c.decodeIfPresent(Bool.self, forKey: .t9ShowsPinyin) ?? true
+        self.nineKeySymbols = SymbolList.sanitize(
+            try c.decodeIfPresent([String].self, forKey: .nineKeySymbols) ?? KeyboardLayout.nineKeySymbols)
+        self.numberPageSymbols = SymbolList.sanitize(
+            try c.decodeIfPresent([String].self, forKey: .numberPageSymbols) ?? KeyboardLayout.numberPageSymbols)
     }
 }

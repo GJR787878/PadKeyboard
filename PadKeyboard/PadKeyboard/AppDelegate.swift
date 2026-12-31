@@ -576,6 +576,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             currentAppPanelOutlineGap: vc.currentAppPanelOutlineGap,
             currentAppPanelIconSpacing: vc.currentAppPanelIconSpacing,
             currentAppPanelEdgeSpacing: vc.currentAppPanelEdgeSpacing,
+            currentNineKeySymbols: vc.currentNineKeySymbols,
+            currentNumberPageSymbols: vc.currentNumberPageSymbols,
             onPercentChange: { [weak vc] percent in vc?.applySizePercent(percent) },
             onShowSuggestionsChange: { [weak vc] on in vc?.applyShowSuggestions(on) },
             onSavedPhrasesChange: { [weak vc] phrases in vc?.applySavedPhrases(phrases) },
@@ -619,7 +621,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             onAppPanelOutlineWidthChange: { [weak vc] pt in vc?.applyAppPanelOutlineWidth(pt) },
             onAppPanelOutlineGapChange: { [weak vc] pt in vc?.applyAppPanelOutlineGap(pt) },
             onAppPanelIconSpacingChange: { [weak vc] pt in vc?.applyAppPanelIconSpacing(pt) },
-            onAppPanelEdgeSpacingChange: { [weak vc] pt in vc?.applyAppPanelEdgeSpacing(pt) })
+            onAppPanelEdgeSpacingChange: { [weak vc] pt in vc?.applyAppPanelEdgeSpacing(pt) },
+            onNineKeySymbolsChange: { [weak vc] symbols in vc?.applyNineKeySymbols(symbols) },
+            onNumberPageSymbolsChange: { [weak vc] symbols in vc?.applyNumberPageSymbols(symbols) })
         settingsWindow = win
         win.present()
     }

@@ -12,7 +12,7 @@
 import AppKit
 import PadKeyboardCore
 
-final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
+final class SettingsWindowController: NSWindowController, NSTextViewDelegate, NSTextFieldDelegate {
 
     private let onPercentChange: (Int) -> Void
     private let onShowSuggestionsChange: (Bool) -> Void
@@ -60,6 +60,10 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     private var appEdgeSpacingValue: NSTextField!
     private let onAppPanelIconSpacingChange: (Int) -> Void
     private let onAppPanelEdgeSpacingChange: (Int) -> Void
+    private let onNineKeySymbolsChange: ([String]) -> Void
+    private let onNumberPageSymbolsChange: ([String]) -> Void
+    private var nineSymbolsField: NSTextField!
+    private var numberSymbolsField: NSTextField!
     private var appIconField: NSTextField!
     private var appOpacityValue: NSTextField!
     private var appAutoHideValue: NSTextField!
@@ -110,6 +114,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
          currentAppPanelOutlineGap: Int,
          currentAppPanelIconSpacing: Int,
          currentAppPanelEdgeSpacing: Int,
+         currentNineKeySymbols: [String],
+         currentNumberPageSymbols: [String],
          onPercentChange: @escaping (Int) -> Void,
          onShowSuggestionsChange: @escaping (Bool) -> Void,
          onSavedPhrasesChange: @escaping ([String]) -> Void,
@@ -141,7 +147,9 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
          onAppPanelOutlineWidthChange: @escaping (Int) -> Void,
          onAppPanelOutlineGapChange: @escaping (Int) -> Void,
          onAppPanelIconSpacingChange: @escaping (Int) -> Void,
-         onAppPanelEdgeSpacingChange: @escaping (Int) -> Void) {
+         onAppPanelEdgeSpacingChange: @escaping (Int) -> Void,
+         onNineKeySymbolsChange: @escaping ([String]) -> Void,
+         onNumberPageSymbolsChange: @escaping ([String]) -> Void) {
         self.onPercentChange = onPercentChange
         self.onShowSuggestionsChange = onShowSuggestionsChange
         self.onSavedPhrasesChange = onSavedPhrasesChange
@@ -174,6 +182,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         self.onAppPanelOutlineGapChange = onAppPanelOutlineGapChange
         self.onAppPanelIconSpacingChange = onAppPanelIconSpacingChange
         self.onAppPanelEdgeSpacingChange = onAppPanelEdgeSpacingChange
+        self.onNineKeySymbolsChange = onNineKeySymbolsChange
+        self.onNumberPageSymbolsChange = onNumberPageSymbolsChange
         // Roomy on purpose. The panes are read and aimed at with a head
         // tracker, so a control that has to be hunted for costs far more here
         // than the screen space it saves.
@@ -224,7 +234,9 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                 currentAppPanelOutlineWidth: currentAppPanelOutlineWidth,
                 currentAppPanelOutlineGap: currentAppPanelOutlineGap,
                 currentAppPanelIconSpacing: currentAppPanelIconSpacing,
-                currentAppPanelEdgeSpacing: currentAppPanelEdgeSpacing)
+                currentAppPanelEdgeSpacing: currentAppPanelEdgeSpacing,
+                currentNineKeySymbols: currentNineKeySymbols,
+                currentNumberPageSymbols: currentNumberPageSymbols)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -250,7 +262,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
                          currentAppPanelHidden: [String], currentAppPanelAutoHide: Int,
                          currentAppPanelHoverZoom: Bool,
                          currentAppPanelOutlineWidth: Int, currentAppPanelOutlineGap: Int,
-                         currentAppPanelIconSpacing: Int, currentAppPanelEdgeSpacing: Int) {
+                         currentAppPanelIconSpacing: Int, currentAppPanelEdgeSpacing: Int,
+                         currentNineKeySymbols: [String], currentNumberPageSymbols: [String]) {
         guard let content = window?.contentView else { return }
 
         let tabView = NSTabView(frame: content.bounds)
@@ -313,7 +326,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
         let nineKey = NSTabViewItem(identifier: "nineKey")
         nineKey.label = "拼音输入"
-        nineKey.view = makeNineKeyView()
+        nineKey.view = makeNineKeyView(nineSymbols: currentNineKeySymbols,
+                                       numberSymbols: currentNumberPageSymbols)
 
         // Each pane was laid out for a 340-point window, with positions measured
         // from the bottom — AppKit's origin — so in a taller window its controls
@@ -330,7 +344,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
     /// The 九宫格 options, read from and written to the keyboard directly —
     /// they are few and all its own, like the next-word ones.
-    private func makeNineKeyView() -> NSView {
+    private func makeNineKeyView(nineSymbols: [String], numberSymbols: [String]) -> NSView {
         let settings = keyboard?.currentSettings ?? Settings()
         let layoutPopup = NSPopUpButton()
         layoutPopup.addItems(withTitles: ["9键拼音（九宫格）", "26键拼音"])
@@ -356,9 +370,15 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let limitRow = NSStackView(views: [t9LimitField, NSTextField(labelWithString: "个")])
         limitRow.spacing = 6
 
+        nineSymbolsField = makeSymbolsField(nineSymbols, action: #selector(nineSymbolsChanged(_:)))
+        numberSymbolsField = makeSymbolsField(numberSymbols, action: #selector(numberSymbolsChanged(_:)))
+
         return pane([
             .setting("中文键盘", layoutPopup),
             .note("选择 9 键拼音或 26 键拼音；键盘顶栏的「9键 / 26键」和菜单栏「布局 → 中文拼音键盘」也能切换。"),
+            .setting("九宫格符号", symbolRow(field: nineSymbolsField, reset: #selector(resetNineSymbols))),
+            .setting("数字页符号", symbolRow(field: numberSymbolsField, reset: #selector(resetNumberSymbols))),
+            .note("用空格分隔，按填写顺序从上到下显示，可滚动选择；留空或点「恢复默认」使用内置符号。"),
             .setting("候选词数量", limitRow),
             .note("候选栏只给出词库里的真实词和短语，按词频排序；数量多时可以左右滑动，不必翻页。"),
             .wide(pinyinCheck),
@@ -405,6 +425,72 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
     @objc private func t9LearnToggled(_ sender: NSButton) {
         keyboard?.applyT9LearnWords(sender.state == .on)
+    }
+
+    // MARK: - Custom symbol columns
+
+    private func makeSymbolsField(_ symbols: [String], action: Selector) -> NSTextField {
+        let field = NSTextField()
+        field.stringValue = SymbolList.format(symbols)
+        field.placeholderString = "用空格分隔符号"
+        field.font = NSFont.systemFont(ofSize: 12)
+        field.target = self
+        field.action = action
+        field.delegate = self
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        return field
+    }
+
+    private func symbolRow(field: NSTextField, reset: Selector) -> NSView {
+        let resetButton = NSButton(title: "恢复默认", target: self, action: reset)
+        resetButton.bezelStyle = .rounded
+        resetButton.controlSize = .small
+        let stack = NSStackView(views: [field, resetButton])
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.alignment = .centerY
+        return stack
+    }
+
+    @objc private func nineSymbolsChanged(_ sender: NSTextField) {
+        applySymbolsField(sender, defaults: KeyboardLayout.nineKeySymbols,
+                          change: onNineKeySymbolsChange)
+    }
+
+    @objc private func numberSymbolsChanged(_ sender: NSTextField) {
+        applySymbolsField(sender, defaults: KeyboardLayout.numberPageSymbols,
+                          change: onNumberPageSymbolsChange)
+    }
+
+    @objc private func resetNineSymbols() {
+        nineSymbolsField.stringValue = SymbolList.format(KeyboardLayout.nineKeySymbols)
+        onNineKeySymbolsChange(KeyboardLayout.nineKeySymbols)
+    }
+
+    @objc private func resetNumberSymbols() {
+        numberSymbolsField.stringValue = SymbolList.format(KeyboardLayout.numberPageSymbols)
+        onNumberPageSymbolsChange(KeyboardLayout.numberPageSymbols)
+    }
+
+    private func applySymbolsField(_ sender: NSTextField, defaults: [String],
+                                   change: ([String]) -> Void) {
+        let parsed = SymbolList.parse(sender.stringValue)
+        if parsed.isEmpty {
+            // Clearing the field means the factory list; show it again so
+            // the keyboard and the field stay in step.
+            sender.stringValue = SymbolList.format(defaults)
+            change(defaults)
+        } else {
+            sender.stringValue = SymbolList.format(parsed)
+            change(parsed)
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        if field === nineSymbolsField { nineSymbolsChanged(field) }
+        else if field === numberSymbolsField { numberSymbolsChanged(field) }
     }
 
     // MARK: - Apps tab (the running-applications panel)
