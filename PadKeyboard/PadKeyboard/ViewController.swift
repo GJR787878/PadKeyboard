@@ -1956,7 +1956,13 @@ class ViewController: NSViewController {
     private func buildKeyboard() {
         // Keep the four corner resize handles: a drag in progress is owned by
         // one of them, so removing it would cut the gesture off mid-resize.
-        view.subviews.forEach { if !($0 is CornerResizeHandle) { $0.removeFromSuperview() } }
+        // The appearance tracker stays too: it only watches for system
+        // light/dark changes for the 跟随系统 theme.
+        view.subviews.forEach {
+            if !($0 is CornerResizeHandle), !($0 is AppearanceTrackerView) {
+                $0.removeFromSuperview()
+            }
+        }
         shiftButtons = []
         capsButtons = []
         modifierButtons = [:]
@@ -2121,8 +2127,43 @@ class ViewController: NSViewController {
                 view.addSubview(btn)
             }
         }
+
+        // The 123 page and the 九宫格 keep their left three rows empty for a
+        // vertically scrollable symbol column: drag/scroll it to pick from the
+        // ten-plus symbols, tap one to type it. Sits over the keys, added last.
+        if (layout.id == KeyboardLayout.numberPageID || layout.id == KeyboardLayout.nineKeyID),
+           allRows.count >= 3,
+           let first = drawLayout.placements(inRow: 0).first,
+           let last = drawLayout.placements(inRow: 2).first {
+            let x = padding + CGFloat(first.x) * scale
+            let w = CGFloat(first.width) * scale
+            let topY = dragBarHeight + padding + CGFloat(allRows.count - 1) * (keyHeight + rowSpacing) + keyHeight
+            let bottomY = dragBarHeight + padding + CGFloat(allRows.count - 3) * (keyHeight + rowSpacing)
+            let frame = NSRect(x: x, y: bottomY, width: w, height: topY - bottomY)
+            let symbols = layout.id == KeyboardLayout.numberPageID
+                ? KeyboardLayout.numberPageSymbols
+                : KeyboardLayout.nineKeySymbols
+            let strip = SymbolScrollColumn(frame: frame, symbols: symbols, visibleRows: 3,
+                                           fontSize: keyFontSizePrimary * 0.8)
+            strip.onSelect = { [weak self] symbol in self?.insertSymbolFromStrip(symbol) }
+            strip.identifier = NSUserInterfaceItemIdentifier("SymbolScrollColumn")
+            view.addSubview(strip)
+        }
         layoutResizeHandles(size: size)
         updateCompactLanguageSwitchFace()
+    }
+
+    /// Type a symbol picked from the scrollable left-hand column. On the
+    /// 九宫格 a composing pinyin is committed first, like the punctuation keys.
+    private func insertSymbolFromStrip(_ symbol: String) {
+        if isNineKeyLayout {
+            _ = nineKeySession.handle(.commitThen(symbol))
+            refreshNineKeyCandidates()
+        } else {
+            autoSpacePending = false
+            KeySender.sendText(symbol)
+            refreshSuggestions()
+        }
     }
 
     // MARK: - Context menu

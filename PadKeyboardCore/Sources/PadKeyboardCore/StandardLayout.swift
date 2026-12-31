@@ -139,26 +139,26 @@ extension KeyboardLayout {
     }()
 
     /// The 123 page, laid out like the numeric keyboard of 墨迹输入法: a narrow
-    /// column of four symbol keys on the left (@ % - +), the digits 1–9 in a
-    /// 3×3 grid, and ⌫ / 空格 / 😊 down the right side with 换行 in the
-    /// bottom-right corner. The bottom row: 符号 | 返回 | 0 | . | 换行.
+    /// column of scrollable symbols on the left, the digits 1–9 in a 3×3 grid,
+    /// and ⌫ / 空格 / 😊 down the right side with 换行 in the bottom-right
+    /// corner. The bottom row: 符号 | 返回 | 0 | . | 换行.
     ///
     /// The side columns are 1.82 and the digit columns 2.12 key widths:
     /// 1.82×2 + 2.12×3 = 10 — the width the 符号 page and the 九宫格 fill, so
-    /// the window does not change size on the way in. A row's height splits
-    /// only in two (a `half` top and bottom share one place), so the four
-    /// left-hand symbols stand as two half-height pairs over the first two
-    /// rows, and the third row leaves their place empty.
+    /// the window does not change size on the way in. The three left-hand
+    /// places over rows 1–3 are empty spacers here: the app overlays a
+    /// vertically scrollable symbol column (`numberPageSymbols`) over them.
+    public static let numberPageSymbols: [String] = [
+        "@", "%", "-", "+", "/", "*", "#", "&", "=", "(", ")", "~", "_", "\"", "'", "\\",
+    ]
+
     public static let numberPage: KeyboardLayout = {
         let side = 1.82, digitWidth = 2.12
         func digit(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, width: digitWidth, fontScale: 1.0) }
-        func symbol(_ s: String, _ half: KeyHalf? = nil) -> KeySpec {
-            KeySpec(.literal(s), label: s, width: side, fontScale: 0.8, half: half)
-        }
         return KeyboardLayout(id: numberPageID, name: "123", rows: [
-            [symbol("@", .top), symbol("%", .bottom), digit("1"), digit("2"), digit("3"),
+            [KeySpec(.spacer, width: side), digit("1"), digit("2"), digit("3"),
              KeySpec(.key(.backspace), icon: "delete.backward", width: side, fontScale: 0.9)],
-            [symbol("-", .top), symbol("+", .bottom), digit("4"), digit("5"), digit("6"),
+            [KeySpec(.spacer, width: side), digit("4"), digit("5"), digit("6"),
              KeySpec(.key(.space), label: "空格", width: side, fontScale: 0.62)],
             [KeySpec(.spacer, width: side), digit("7"), digit("8"), digit("9"),
              KeySpec(.command(.emoji), label: "\u{1F60A}", width: side, fontScale: 0.85)],
@@ -171,23 +171,28 @@ extension KeyboardLayout {
     }()
 
     /// The 九宫格 (T9) keyboard, as the floating phone keyboard of a tablet:
-    /// a column of punctuation on the left (，。？), ABC…WXYZ on 2–9, ⌫ and 重输
-    /// on the right, and a tall green 搜索 standing over the last two rows.
-    /// 重输 drops the composing digits and their candidate bar.
+    /// a scrollable column of punctuation on the left, ABC…WXYZ on 2–9, ⌫ and
+    /// 重输 on the right, and a tall green 搜索 standing over the last two
+    /// rows. 重输 drops the composing digits and their candidate bar.
     /// The bottom row: 符号, 123, 空格, 中/英. Its digit keys type Chinese
     /// through `T9Engine` (wired in ViewController), not the digits themselves.
+    /// The left column's three punctuation places are spacers here; the app
+    /// overlays a vertically scrollable symbol column (`nineKeySymbols`).
+    public static let nineKeySymbols: [String] = [
+        "，", "。", "？", "！", "、", "：", "；", "…", "“", "”", "（", "）", "《", "》", "￥",
+    ]
+
     public static let nineKey: KeyboardLayout = {
         func t9(_ digit: String, _ letters: String, _ scale: Double) -> KeySpec {
             KeySpec(.character(digit), label: letters, fontScale: scale)
         }
-        func punct(_ s: String) -> KeySpec { KeySpec(.literal(s), label: s, width: 0.85, fontScale: 0.8) }
         return KeyboardLayout(id: nineKeyID, name: "九宫格", rows: [
-            [punct("，"), KeySpec(.command(.symbolPage), label: "@#", fontScale: 0.72),
+            [KeySpec(.spacer, width: 0.85), KeySpec(.command(.symbolPage), label: "@#", fontScale: 0.72),
              t9("2", "ABC", 0.72), t9("3", "DEF", 0.72),
              KeySpec(.key(.backspace), icon: "delete.backward", width: 0.85, fontScale: 0.9)],
-            [punct("。"), t9("4", "GHI", 0.72), t9("5", "JKL", 0.72), t9("6", "MNO", 0.72),
+            [KeySpec(.spacer, width: 0.85), t9("4", "GHI", 0.72), t9("5", "JKL", 0.72), t9("6", "MNO", 0.72),
              KeySpec(.command(.clearComposing), label: "重输", width: 0.85, fontScale: 0.62)],
-            [punct("？"), t9("7", "PQRS", 0.6), t9("8", "TUV", 0.72), t9("9", "WXYZ", 0.66),
+            [KeySpec(.spacer, width: 0.85), t9("7", "PQRS", 0.6), t9("8", "TUV", 0.72), t9("9", "WXYZ", 0.66),
              KeySpec(.key(.returnKey), label: "搜索", width: 0.85, fontScale: 0.66,
                      colored: true, rowSpan: 2)],
             [KeySpec(.command(.symbolPage), label: "符号", width: 0.85, fontScale: 0.62),

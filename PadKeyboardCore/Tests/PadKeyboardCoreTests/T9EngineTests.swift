@@ -240,6 +240,11 @@ final class T9EngineTests: XCTestCase {
         for key in ["Space", "Backspace", "Return", "LangSwitch", "SymbolPage", "NumberPage"] {
             XCTAssertTrue(ids.contains(key), "missing \(key)")
         }
+        // The left column's punctuation is provided by the scrollable strip
+        // (布局里留空位，由 App 覆盖滚动符号列).
+        for row in 0..<3 { XCTAssertEqual(layout.rows[row][0].action, .spacer) }
+        XCTAssertGreaterThanOrEqual(KeyboardLayout.nineKeySymbols.count, 10)
+        XCTAssertEqual(Array(KeyboardLayout.nineKeySymbols.prefix(3)), ["，", "。", "？"])
         // 重输 sits in the right column, between ⌫ and the tall green 搜索.
         XCTAssertEqual(layout.rows[0][4].action, .key(.backspace))
         XCTAssertEqual(layout.rows[1][4].action, .command(.clearComposing))
@@ -249,10 +254,11 @@ final class T9EngineTests: XCTestCase {
         XCTAssertTrue(layout.rows[2][4].colored)
     }
 
-    /// The 123 page follows the numeric pad of 墨迹输入法: @ % - + down the left
-    /// column, 1–9 across the middle three columns, ⌫ / 空格 / 😊 on the right
-    /// with 换行 in the bottom-right corner, and 符号 | 返回 | 0 | . | 换行 along
-    /// the bottom. Same four-row width as the rest of the compact keyboard.
+    /// The 123 page follows the numeric pad of 墨迹输入法: a scrollable symbol
+    /// column on the left, 1–9 across the middle three columns, ⌫ / 空格 / 😊
+    /// on the right with 换行 in the bottom-right corner, and
+    /// 符号 | 返回 | 0 | . | 换行 along the bottom. Same four-row width as the
+    /// rest of the compact keyboard.
     func testNumberPageIsADigitPadAndTheSymbolsLiveOnTheSymbolPage() {
         let number = KeyboardLayout.numberPage
         XCTAssertEqual(number.rows.count, 4)
@@ -260,27 +266,27 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(number.problems, [])
 
         let ids = number.rows.map { $0.map(\.action.legacyID) }
-        XCTAssertEqual(ids[0], ["@", "%", "1", "2", "3", "Backspace"])
-        XCTAssertEqual(ids[1], ["-", "+", "4", "5", "6", "Space"])
+        XCTAssertEqual(ids[0], ["__spacer__", "1", "2", "3", "Backspace"])
+        XCTAssertEqual(ids[1], ["__spacer__", "4", "5", "6", "Space"])
         XCTAssertEqual(ids[2], ["__spacer__", "7", "8", "9", "Emoji"])
         XCTAssertEqual(ids[3], ["SymbolPage", "ReturnFromPage", "0", ".", "Return"])
 
-        // The four left-hand symbols stand as two half-height pairs: ↑@ over ↓%
-        // and ↑- over ↓+, like the arrows of a Mac keyboard.
-        XCTAssertEqual(number.rows[0][0].half, .top); XCTAssertEqual(number.rows[0][1].half, .bottom)
-        XCTAssertEqual(number.rows[1][0].half, .top); XCTAssertEqual(number.rows[1][1].half, .bottom)
+        // The left column is left empty for the app's scrollable symbol
+        // strip, which carries ten-plus symbols.
+        for row in 0..<3 { XCTAssertEqual(number.rows[row][0].action, .spacer) }
+        XCTAssertGreaterThanOrEqual(KeyboardLayout.numberPageSymbols.count, 10)
+        XCTAssertEqual(Array(KeyboardLayout.numberPageSymbols.prefix(4)), ["@", "%", "-", "+"])
 
         // 1–9 fill a 3×3 grid one column right of the symbols; 0 is on the
-        // bottom row, between 返回 and the full stop. (The half-height pairs
-        // take two slots of the row each, the third row's spacer one.)
-        XCTAssertEqual(number.rows[0][2...4].map(\.action.legacyID), ["1", "2", "3"])
-        XCTAssertEqual(number.rows[1][2...4].map(\.action.legacyID), ["4", "5", "6"])
+        // bottom row, between 返回 and the full stop.
+        XCTAssertEqual(number.rows[0][1...3].map(\.action.legacyID), ["1", "2", "3"])
+        XCTAssertEqual(number.rows[1][1...3].map(\.action.legacyID), ["4", "5", "6"])
         XCTAssertEqual(number.rows[2][1...3].map(\.action.legacyID), ["7", "8", "9"])
         let literals = Set(number.rows.joined().compactMap { key -> String? in
             if case .literal(let s) = key.action { return s }
             return nil
         })
-        XCTAssertEqual(literals, Set(["@", "%", "-", "+", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "."]))
+        XCTAssertEqual(literals, Set(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "."]))
         // 中/英 does not live on the 123 page.
         XCTAssertFalse(ids.joined().contains("LangSwitch"))
 
