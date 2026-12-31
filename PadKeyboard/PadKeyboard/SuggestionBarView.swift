@@ -93,7 +93,7 @@ final class SuggestionBarView: NSView {
         if !caption.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
-                .foregroundColor: NSColor(white: 1, alpha: 0.5),
+                .foregroundColor: AppConfig.Colors.candidateCaption,
             ]
             let size = (caption as NSString).size(withAttributes: attributes)
             captionWidth = ceil(size.width) + itemPadding * 2
@@ -115,19 +115,19 @@ final class SuggestionBarView: NSView {
             let ns = word as NSString
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
-                .foregroundColor: NSColor(white: 1, alpha: 0.45),   // what is not typed yet is dimmed
+                .foregroundColor: AppConfig.Colors.candidateRest,   // what is not typed yet is dimmed
                 .paragraphStyle: para,
             ]
             let rest = NSMutableAttributedString(string: word, attributes: attributes)
             let bright = max(0, min(prefixLength, ns.length))        // already-typed prefix stays bright
             if bright > 0 {
-                rest.addAttribute(.foregroundColor, value: NSColor.white,
+                rest.addAttribute(.foregroundColor, value: AppConfig.Colors.candidateBright,
                                   range: NSRange(location: 0, length: bright))
             }
             // Under the pointer, or picked with the arrow keys, the whole
             // candidate lights up, as well as its background.
             let lit = NSMutableAttributedString(string: word, attributes: attributes)
-            lit.addAttribute(.foregroundColor, value: NSColor.white,
+            lit.addAttribute(.foregroundColor, value: AppConfig.Colors.candidateBright,
                              range: NSRange(location: 0, length: ns.length))
             titles.append((rest, lit))
             itemWidths.append(ceil(lit.size().width) + itemPadding * 2)
@@ -180,7 +180,7 @@ final class SuggestionBarView: NSView {
         if !caption.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
-                .foregroundColor: NSColor(white: 1, alpha: 0.5),
+                .foregroundColor: AppConfig.Colors.candidateCaption,
             ]
             let size = (caption as NSString).size(withAttributes: attributes)
             (caption as NSString).draw(at: NSPoint(x: sidePadding,

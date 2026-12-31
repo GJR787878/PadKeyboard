@@ -79,36 +79,107 @@ enum AppConfig {
     // MARK: - Colors
 
     /// Selectable background palette (persisted in Settings, applied at launch / on change).
+    ///
+    /// `darkSystem` is the original dark keyboard look, `light` is a fixed
+    /// light keyboard palette, and `system` follows macOS's current
+    /// light/dark appearance live (resolved to one of the two palettes).
     enum Theme: String, CaseIterable {
-        case darkCustom   // original hand-picked flat grays
-        case darkSystem   // macOS dark semantic colors
+        case darkSystem = "darkSystem"
+        case light = "light"
+        case system = "system"
+
+        static var allCases: [Theme] { [.darkSystem, .light, .system] }
+
+        /// Which palette to actually draw: `.light` stays light, `.system`
+        /// asks the current appearance, everything else is the dark palette.
+        func resolved(for appearance: NSAppearance) -> Theme {
+            switch self {
+            case .light:
+                return .light
+            case .system:
+                let match = appearance.bestMatch(from: [.darkAqua, .aqua])
+                return match == .darkAqua ? .darkSystem : .light
+            case .darkSystem:
+                return .darkSystem
+            }
+        }
+
+        /// Window appearance to force: explicit for the fixed themes, nil for
+        /// 跟随系统 so AppKit reports the system's light/dark appearance.
+        var windowAppearance: NSAppearance? {
+            switch self {
+            case .light: return NSAppearance(named: .aqua)
+            case .system: return nil
+            case .darkSystem: return NSAppearance(named: .darkAqua)
+            }
+        }
 
         /// Overall keyboard window background.
         var bodyBg: NSColor {
-            switch self {
-            case .darkCustom: return NSColor(white: 0.13, alpha: 1)
-            case .darkSystem: return .windowBackgroundColor            // ~0.118
-            }
+            if self == .light { return NSColor(white: 0.82, alpha: 1) }
+            return NSColor(white: 0.13, alpha: 1)
         }
         /// Top / bottom panel background.
         var panelBg: NSColor {
-            switch self {
-            case .darkCustom: return NSColor(white: 0.22, alpha: 1)
-            case .darkSystem: return .underPageBackgroundColor         // ~0.157
-            }
+            if self == .light { return NSColor(white: 0.70, alpha: 1) }
+            return NSColor(white: 0.22, alpha: 1)
         }
         /// Key face (default state).
         var keyBg: NSColor {
-            switch self {
-            case .darkCustom: return NSColor(white: 0.22, alpha: 1)
-            case .darkSystem: return NSColor(white: 0.23, alpha: 1)   // 2026-11-01: was 0.20, a touch lighter at the user's request
-            }
+            if self == .light { return NSColor(white: 0.985, alpha: 1) }
+            return NSColor(white: 0.23, alpha: 1)   // 2026-11-01: was 0.20, a touch lighter at the user's request
+        }
+        /// Key face while pointed at / picked.
+        var keyHoverBg: NSColor {
+            if self == .light { return NSColor(white: 0.86, alpha: 1) }
+            return NSColor(white: 0.36, alpha: 1)
+        }
+        /// Main glyph colour on ordinary keys.
+        var keyText: NSColor {
+            if self == .light { return NSColor(white: 0.08, alpha: 1) }
+            return .white
+        }
+        /// Corner secondary label (shifted symbol) on ordinary keys.
+        var keySecondaryText: NSColor {
+            if self == .light { return NSColor(white: 0.28, alpha: 0.9) }
+            return NSColor(white: 1.0, alpha: 0.75)
+        }
+        /// Gear / layout-switcher icons in the top bar.
+        var barIconTint: NSColor {
+            if self == .light { return NSColor(white: 0.10, alpha: 1) }
+            return NSColor(white: 1.0, alpha: 1.0)
+        }
+        /// Background of an unselected 9键 / 26键 chip.
+        var layoutChipBg: NSColor {
+            if self == .light { return NSColor(white: 0, alpha: 0.13) }
+            return NSColor(white: 1, alpha: 0.14)
+        }
+        /// The three dots of the bottom drag handle.
+        var dragDots: NSColor {
+            if self == .light { return NSColor(white: 0, alpha: 0.38) }
+            return NSColor(white: 1.0, alpha: 0.5)
+        }
+        /// Candidate strip caption (typed pinyin / letters).
+        var candidateCaption: NSColor {
+            if self == .light { return NSColor(white: 0, alpha: 0.50) }
+            return NSColor(white: 1, alpha: 0.5)
+        }
+        /// Candidate text not typed yet (dimmed part).
+        var candidateRest: NSColor {
+            if self == .light { return NSColor(white: 0, alpha: 0.42) }
+            return NSColor(white: 1, alpha: 0.45)
+        }
+        /// Candidate text already typed / highlighted candidate.
+        var candidateBright: NSColor {
+            if self == .light { return NSColor(white: 0.05, alpha: 1) }
+            return .white
         }
 
         var displayName: String {
             switch self {
-            case .darkCustom: return "深色（自定义）"
-            case .darkSystem: return "深色（跟随系统）"
+            case .darkSystem: return "深色"
+            case .light: return "浅色"
+            case .system: return "跟随系统"
             }
         }
     }
@@ -125,14 +196,22 @@ enum AppConfig {
         static var keyNormal:   NSColor { theme.keyBg }
 
         // MARK: Shared across themes
-        /// Key — mouse hover
-        static let keyHover    = NSColor(white: 0.36, alpha: 1)
+        /// Key — mouse hover / candidate highlight
+        static var keyHover: NSColor { theme.keyHoverBg }
         /// Key — pressed flash
         static let keyPressed  = NSColor(red: 0.72, green: 0.13, blue: 0.13, alpha: 1)
         /// Key — active/toggled (e.g. Shift on) — systemRed, matching ally-clicker's active panel
         static let keyActive   = NSColor.systemRed
         /// The green accent key of the compact layouts — 搜索, ← 返回.
         static let keyAccent   = NSColor(red: 0.36, green: 0.79, blue: 0.59, alpha: 1)
+        static var keyText: NSColor { theme.keyText }
+        static var keySecondaryText: NSColor { theme.keySecondaryText }
+        static var barIconTint: NSColor { theme.barIconTint }
+        static var layoutChipBg: NSColor { theme.layoutChipBg }
+        static var dragDots: NSColor { theme.dragDots }
+        static var candidateCaption: NSColor { theme.candidateCaption }
+        static var candidateRest: NSColor { theme.candidateRest }
+        static var candidateBright: NSColor { theme.candidateBright }
     }
 
     // MARK: - Layout (base values at scale = 1.0)

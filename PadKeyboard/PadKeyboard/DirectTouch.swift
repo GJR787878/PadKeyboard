@@ -96,11 +96,22 @@ enum ResizeCorner: CaseIterable {
     }
 }
 
-/// A transparent drag target over one corner of the keyboard. It is kept
-/// above the bars and keys by the view controller and covers a generous
-/// corner square: a press belongs to the resize gesture (dragging resizes),
-/// while a plain tap with no drag is forwarded to the control under it, so
-/// keys and the settings gear in the corner still press as usual. It survives
+/// A transparent, borderless child panel that sits *behind* the keyboard and
+/// extends outside one corner of it. The keyboard window is ordered above the
+/// panel, so clicks inside the visible UI never reach the panel; only the
+/// transparent band outside the keyboard resizes.
+final class ResizeHaloPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    /// Keep working while one of the app's own dialogs is up, like the keyboard.
+    override var worksWhenModal: Bool { get { true } set {} }
+}
+
+/// A transparent drag target over one corner of the keyboard. It lives in a
+/// `ResizeHaloPanel` behind the keyboard, centred on the visible corner: the
+/// part overlapping the keyboard is hidden under the main window (which gets
+/// those clicks), while the L-shaped part outside the keyboard resizes when
+/// dragged. A tap on the outside band does nothing. It survives
 /// `buildKeyboard()` so a live resize never tears down the gesture that is
 /// driving it.
 final class CornerResizeHandle: NSView {

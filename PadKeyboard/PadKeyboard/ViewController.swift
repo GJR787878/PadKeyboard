@@ -155,7 +155,7 @@ final class CustomStatusBar: NSView {
             let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
             settingsBtn.image = image.withSymbolConfiguration(cfg)
         }
-        settingsBtn.contentTintColor = NSColor(white: 1.0, alpha: 1.0)
+        settingsBtn.contentTintColor = AppConfig.Colors.barIconTint
         settingsBtn.target = self
         settingsBtn.action = #selector(settingsTapped)
         settingsBtn.toolTip = "设置"
@@ -173,7 +173,7 @@ final class CustomStatusBar: NSView {
             let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
             appSwitcherBtn.image = image.withSymbolConfiguration(cfg)
         }
-        appSwitcherBtn.contentTintColor = NSColor(white: 1.0, alpha: 1.0)
+        appSwitcherBtn.contentTintColor = AppConfig.Colors.barIconTint
         appSwitcherBtn.target = self
         appSwitcherBtn.action = #selector(appSwitcherTapped)
         appSwitcherBtn.toolTip = "应用切换"
@@ -195,7 +195,6 @@ final class CustomStatusBar: NSView {
             button.layer?.cornerRadius = 5
             button.layer?.masksToBounds = true
             button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-            button.contentTintColor = .white
             button.target = self
             button.action = action
             addSubview(button)
@@ -207,9 +206,11 @@ final class CustomStatusBar: NSView {
     func setChineseLayout(_ id: UUID) {
         let selected = id == KeyboardLayout.pinyin26ID ? pinyinLayoutBtn : nineLayoutBtn
         for button in [nineLayoutBtn, pinyinLayoutBtn] {
-            button.layer?.backgroundColor = (button === selected
+            let on = button === selected
+            button.layer?.backgroundColor = (on
                 ? NSColor.systemBlue.withAlphaComponent(0.75)
-                : NSColor.white.withAlphaComponent(0.14)).cgColor
+                : AppConfig.Colors.layoutChipBg).cgColor
+            button.contentTintColor = on ? .white : AppConfig.Colors.barIconTint
         }
     }
 
@@ -302,7 +303,7 @@ private class DragHandle: NSView {
         var x = (bounds.width - totalWidth) / 2
         let y = (bounds.height - dotDiameter) / 2
 
-        NSColor(white: 1.0, alpha: 0.5).setFill()
+        AppConfig.Colors.dragDots.setFill()
         for _ in 0..<3 {
             NSBezierPath(ovalIn: NSRect(x: x, y: y, width: dotDiameter, height: dotDiameter)).fill()
             x += dotDiameter + dotGap
@@ -407,7 +408,7 @@ final class KeyButton: NSButton {
         guard let text else { return }
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: fontSize, weight: .regular)
-        label.textColor = .white
+        label.textColor = AppConfig.Colors.keyText
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -488,7 +489,7 @@ final class KeyButton: NSButton {
         layer?.cornerRadius = AppConfig.Layout.keyCornerRadius
         layer?.masksToBounds = true
         isBordered = false
-        contentTintColor = .white
+        contentTintColor = AppConfig.Colors.keyText
         updateBackground()
         let recognizer = DirectTouchRecognizer(target: nil, action: nil)
         recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
@@ -636,7 +637,7 @@ final class KeyButton: NSButton {
         guard let text = secondaryText else { return }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: secondaryFontSize, weight: .light),
-            .foregroundColor: NSColor(white: 1.0, alpha: 0.75)   // was 0.5: too dim to read at this size
+            .foregroundColor: AppConfig.Colors.keySecondaryText
         ]
         let str = NSAttributedString(string: text, attributes: attrs)
         let size = str.size()
@@ -764,11 +765,13 @@ class ViewController: NSViewController {
 
     // MARK: - Corner resize
 
-    /// Side of the transparent corner drag targets, in points. The target
-    /// deliberately reaches further into the keyboard than the visible corner:
-    /// 64 pt keeps the whole corner region draggable even when a finger lands a
-    /// little inside, and a plain tap is forwarded to the key under it.
-    private let cornerResizeSide: CGFloat = 64
+    /// Thickness of the transparent corner drag targets *outside* the keyboard,
+    /// in points. Each target is a 2T × 2T square centred on a visible corner
+    /// in a separate transparent panel behind the keyboard, so the effective
+    /// hot area wraps the outside of the corner in an L shape (T thick and 2T
+    /// long along both outside edges). Nothing inside the visible keyboard is
+    /// covered, so keys and the settings gear keep their normal taps.
+    private let cornerResizeSide: CGFloat = 32
 
     private struct CornerResizeSession {
         let corner: ResizeCorner
@@ -780,35 +783,78 @@ class ViewController: NSViewController {
 
     private var cornerResize: CornerResizeSession?
     private var resizeHandles: [CornerResizeHandle] = []
+    private var resizeHaloPanels: [ResizeHaloPanel] = []
 
+    /// Create one transparent borderless panel per corner, attached behind the
+    /// keyboard as a child window. The keyboard window stays above it, so the
+    /// part of the 2T × 2T square that overlaps the visible UI still goes to
+    /// the keys; only the outside L-shaped part becomes a resize target.
     private func setupResizeHandles() {
-        guard resizeHandles.isEmpty else { return }
+        guard resizeHandles.isEmpty, let main = view.window else { return }
+        let t = cornerResizeSide
+        let side = t * 2
         for corner in ResizeCorner.allCases {
+            let panel = ResizeHaloPanel(contentRect: NSRect(x: 0, y: 0, width: side, height: side),
+                                        styleMask: [.borderless, .nonactivatingPanel],
+                                        backing: .buffered, defer: true)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.hidesOnDeactivate = false
+            panel.isReleasedWhenClosed = false
+            panel.isMovable = false
+            panel.isMovableByWindowBackground = false
+            panel.ignoresMouseEvents = false
+            panel.acceptsMouseMovedEvents = false
+            panel.animationBehavior = .none
+            panel.isFloatingPanel = true
+            panel.becomesKeyOnlyIfNeeded = true
+            panel.isExcludedFromWindowsMenu = true
+            panel.level = main.level
+            panel.collectionBehavior = main.collectionBehavior
+            panel.sharingType = main.sharingType
+
             let handle = CornerResizeHandle(corner: corner)
-            handle.autoresizingMask = corner.autoresizingMask
+            handle.frame = NSRect(x: 0, y: 0, width: side, height: side)
+            handle.autoresizingMask = [.width, .height]
             handle.onBegin = { [weak self] corner, point in self?.beginCornerResize(corner, at: point) }
             handle.onMove = { [weak self] point in self?.updateCornerResize(to: point) }
             handle.onEnd = { [weak self] in self?.endCornerResize() }
-            view.addSubview(handle)
+            panel.contentView = handle
+            main.addChildWindow(panel, ordered: .below)
+            resizeHaloPanels.append(panel)
             resizeHandles.append(handle)
         }
         layoutResizeHandles()
     }
 
-    /// Keep the four handles over the corners of the keyboard. They are not
-    /// torn down by `buildKeyboard()` so a drag in progress keeps its gesture.
+    /// Place each 2T × 2T corner panel around the visible keyboard corner it
+    /// belongs to, centred on the corner so half of it lies outside the UI.
+    /// The main keyboard window stays above these panels; nothing inside the
+    /// visible keyboard is covered by a handle.
     private func layoutResizeHandles(size: NSSize? = nil) {
-        let s = size ?? view.bounds.size
+        guard let main = view.window, !resizeHandles.isEmpty else { return }
+        let t = cornerResizeSide
+        let f = main.frame
         for handle in resizeHandles {
-            handle.frame = handle.corner.frame(in: s, side: cornerResizeSide)
-        }
-    }
-
-    private func bringResizeHandlesToFront() {
-        guard cornerResize == nil else { return }
-        for handle in resizeHandles {
-            handle.removeFromSuperview()
-            view.addSubview(handle)
+            guard let panel = handle.window as? ResizeHaloPanel else { continue }
+            let frame: NSRect
+            switch handle.corner {
+            case .topLeft:
+                frame = NSRect(x: f.minX - t, y: f.maxY - t, width: 2 * t, height: 2 * t)
+            case .topRight:
+                frame = NSRect(x: f.maxX - t, y: f.maxY - t, width: 2 * t, height: 2 * t)
+            case .bottomLeft:
+                frame = NSRect(x: f.minX - t, y: f.minY - t, width: 2 * t, height: 2 * t)
+            case .bottomRight:
+                frame = NSRect(x: f.maxX - t, y: f.minY - t, width: 2 * t, height: 2 * t)
+            }
+            if panel.frame != frame {
+                panel.setFrame(frame, display: false)
+            }
+            if handle.frame.size != frame.size {
+                handle.frame = NSRect(origin: .zero, size: frame.size)
+            }
         }
     }
 
@@ -1081,14 +1127,53 @@ class ViewController: NSViewController {
 
     var currentTheme: String { settings.theme }
 
+    private var themePreference: AppConfig.Theme {
+        AppConfig.Theme(rawValue: settings.theme) ?? .darkSystem
+    }
+
+    private var isApplyingTheme = false
+
     /// Apply and persist a background theme; repaints the window, panels and keys live.
     func applyTheme(_ raw: String) {
         settings.theme = raw
         settingsStore.save(settings)
-        AppConfig.Colors.theme = AppConfig.Theme(rawValue: raw) ?? .darkSystem
+        isApplyingTheme = true
+        applyResolvedTheme(rebuild: true)
+        isApplyingTheme = false
+    }
+
+    /// Resolve the preference against the current system appearance and paint
+    /// it. Explicit 深色/浅色 force the window appearance; 跟随系统 clears it so
+    /// AppKit reports the desktop's light/dark appearance.
+    private func applyResolvedTheme(rebuild: Bool) {
+        let pref = themePreference
+        let win = view.window
+        if win?.appearance?.name != pref.windowAppearance?.name {
+            win?.appearance = pref.windowAppearance
+        } else if win?.appearance != pref.windowAppearance {
+            win?.appearance = pref.windowAppearance
+        }
+        let appearance = win?.effectiveAppearance ?? NSApp.effectiveAppearance
+        let resolved = pref.resolved(for: appearance)
+        let changed = AppConfig.Colors.theme != resolved
+        AppConfig.Colors.theme = resolved
         view.layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
-        view.window?.backgroundColor = AppConfig.Colors.statusBarBg.darkResolved
-        buildKeyboard()   // rebuild keys + panels with the new palette
+        win?.backgroundColor = AppConfig.Colors.statusBarBg.darkResolved
+        if rebuild || changed {
+            buildKeyboard()
+        }
+    }
+
+    /// 跟随系统: AppKit calls this when the effective appearance changes.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        guard windowConfigured, themePreference == .system, !isApplyingTheme else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.themePreference == .system else { return }
+            self.isApplyingTheme = true
+            self.applyResolvedTheme(rebuild: true)
+            self.isApplyingTheme = false
+        }
     }
 
     var currentShowSuggestions: Bool { settings.showSuggestions }
@@ -1718,7 +1803,6 @@ class ViewController: NSViewController {
         super.viewDidLoad()
         view.wantsLayer = true
         view.layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
-        setupResizeHandles()
     }
 
     override func viewWillAppear() {
@@ -1760,12 +1844,13 @@ class ViewController: NSViewController {
             return UserVocabulary.isOwnWord(word, knownToSystem: speller.knows(word))
         }
         session.onLearned = { [weak self] in self?.scheduleVocabularySave() }
-        AppConfig.Colors.theme = AppConfig.Theme(rawValue: settings.theme) ?? .darkSystem
+        let themePref = themePreference
+        window.appearance = themePref.windowAppearance
+        AppConfig.Colors.theme = themePref.resolved(for: window.effectiveAppearance)
         view.layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor   // theme now known
         scale = CGFloat(settings.scale)   // windowConfigured still false -> just stores
         windowConfigured = true
 
-        window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = AppConfig.Colors.statusBarBg.darkResolved
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
 
@@ -1804,6 +1889,7 @@ class ViewController: NSViewController {
         // Autosave persists position only (size is always derived from scale).
         let size = keyboardSize
         window.setContentSize(size)
+        setupResizeHandles()
         buildKeyboard()
         refreshForCurrentLayout()
         observeInputSourceChanges()
@@ -1929,14 +2015,15 @@ class ViewController: NSViewController {
                 btn.action     = #selector(keyPressed(_:))
                 btn.movesWindowOnDrag = settings.dragToMove   // drag a key to move the keyboard
 
+                let keyTint: NSColor = key.colored ? .white : AppConfig.Colors.keyText
                 if let imageName = key.image,
-                   let face = iconFace(imageName, key: key, symbolSize: symbolSize, tint: .white) {
+                   let face = iconFace(imageName, key: key, symbolSize: symbolSize, tint: keyTint) {
                     // The small arrows of a half-height key rest dimmer: drawn
                     // as brightly as a whole key's icon they glared (the user's
                     // call, 2026-11-16).
                     btn.installGlyph(face.0, restAlpha: key.half != nil ? face.1 * Self.halfKeyDim : face.1)
                     if let second = key.secondImage,
-                       let other = iconFace(second, key: key, symbolSize: symbolSize, tint: .white) {
+                       let other = iconFace(second, key: key, symbolSize: symbolSize, tint: keyTint) {
                         btn.faces = (face, other)
                         btn.place = "\(rowIndex):\(keyIndex):\(imageName):\(second)"
                         if flippedKeys.contains(btn.place) { btn.installGlyph(other.0, restAlpha: other.1) }
@@ -1969,7 +2056,7 @@ class ViewController: NSViewController {
                     // does, and only a glyph's can.
                     let label = NSTextField(labelWithString: key.title)
                     label.font = font
-                    label.textColor = .white
+                    label.textColor = keyTint
                     label.alignment = .center
                     btn.installGlyph(label, restAlpha: Self.restAlpha(
                         forText: key.title,
@@ -2019,7 +2106,6 @@ class ViewController: NSViewController {
             }
         }
         layoutResizeHandles(size: size)
-        bringResizeHandlesToFront()
         updateCompactLanguageSwitchFace()
     }
 
@@ -2979,6 +3065,9 @@ class ViewController: NSViewController {
     }
 
     @objc private func keyboardMoved() {
+        // Keep the outside corner panels glued to the keyboard through moves and
+        // resizes (including the show/hide slide).
+        layoutResizeHandles()
         // While a corner drag is live the window moves every frame; endCornerResize
         // puts the suggestion strip back once, instead of rebuilding it each tick.
         guard cornerResize == nil else { return }
@@ -3065,7 +3154,7 @@ class ViewController: NSViewController {
                 let label = NSTextField(labelWithString:
                     InputSourceSwitcher.languageAbbrev(for: source))
                 label.font = NSFont.systemFont(ofSize: keyFontSizePrimary, weight: .regular)
-                label.textColor = .white
+                label.textColor = AppConfig.Colors.keyText
                 label.alignment = .center
                 button.installGlyph(label, restAlpha: Self.dimAlpha)
             }
@@ -3089,7 +3178,7 @@ class ViewController: NSViewController {
             let font = label.font ?? NSFont.systemFont(ofSize: keyFontSizePrimary * 0.6, weight: .thin)
             let all = NSRange(location: 0, length: ns.length)
             attr.addAttribute(.font, value: font, range: all)
-            attr.addAttribute(.foregroundColor, value: NSColor(white: 1.0, alpha: 0.9), range: all)
+            attr.addAttribute(.foregroundColor, value: AppConfig.Colors.keyText.withAlphaComponent(0.9), range: all)
             let active = chinese ? cnRange : enRange
             if active.location != NSNotFound {
                 attr.addAttribute(.foregroundColor, value: NSColor.systemBlue, range: active)
