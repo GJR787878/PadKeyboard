@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build AllyKeyboard and install it to /Applications, signed with the stable
+# Build PadKeyboard and install it to /Applications, signed with the stable
 # identity from tools/setup-signing.sh — the same identity CI uses, so a locally
 # installed build and a downloaded release are the same application to macOS and
 # the Accessibility grant carries over between them.
@@ -9,13 +9,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-KC="$HOME/Library/Keychains/allykeyboard.keychain-db"
-NAME="AllyKeyboard Self-Signed"
+KC="$HOME/Library/Keychains/padkeyboard.keychain-db"
+NAME="PadKeyboard Self-Signed"
 IDENTITY="-"
 EXTRA=()
 
 if security find-identity "$KC" 2>/dev/null | grep -qF "$NAME"; then
-  security unlock-keychain -p allykeyboard "$KC"
+  security unlock-keychain -p padkeyboard "$KC"
   IDENTITY="$NAME"
   EXTRA=("OTHER_CODE_SIGN_FLAGS=--keychain $KC")
   echo "Signing as: $NAME"
@@ -25,19 +25,19 @@ else
 fi
 
 rm -rf build
-xcodebuild -project AllyKeyboard/AllyKeyboard.xcodeproj \
-           -scheme AllyKeyboard -configuration Release \
+xcodebuild -project PadKeyboard/PadKeyboard.xcodeproj \
+           -scheme PadKeyboard -configuration Release \
            -derivedDataPath build \
            CODE_SIGN_IDENTITY="$IDENTITY" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
            ${EXTRA[@]+"${EXTRA[@]}"} build | tail -3
 
-APP=build/Build/Products/Release/AllyKeyboard.app
+APP=build/Build/Products/Release/PadKeyboard.app
 codesign -dv --verbose=2 "$APP" 2>&1 | grep -E 'Authority|Signature|Identifier=' || true
 
-osascript -e 'tell application "AllyKeyboard" to quit' 2>/dev/null || true
-pkill -x AllyKeyboard 2>/dev/null || true
+osascript -e 'tell application "PadKeyboard" to quit' 2>/dev/null || true
+pkill -x PadKeyboard 2>/dev/null || true
 sleep 1
-rm -rf /Applications/AllyKeyboard.app
-cp -R "$APP" /Applications/AllyKeyboard.app
-open /Applications/AllyKeyboard.app
-echo "Installed and launched /Applications/AllyKeyboard.app"
+rm -rf /Applications/PadKeyboard.app
+cp -R "$APP" /Applications/PadKeyboard.app
+open /Applications/PadKeyboard.app
+echo "Installed and launched /Applications/PadKeyboard.app"

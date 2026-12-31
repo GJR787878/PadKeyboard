@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time: give AllyKeyboard a stable self-signed identity, so the
+# One-time: give PadKeyboard a stable self-signed identity, so the
 # Accessibility grant survives every rebuild and every release.
 #
 # Without this the app is ad-hoc signed: each build has a different signature,
@@ -19,11 +19,11 @@
 # Safe over SSH. Re-runnable.
 set -euo pipefail
 
-NAME="AllyKeyboard Self-Signed"
-KC="$HOME/Library/Keychains/allykeyboard.keychain-db"
-KCPASS=allykeyboard          # throwaway; guards one local self-signed cert
-STORE="$HOME/.allykeyboard-signing"
-P12="$STORE/allykeyboard.p12"
+NAME="PadKeyboard Self-Signed"
+KC="$HOME/Library/Keychains/padkeyboard.keychain-db"
+KCPASS=padkeyboard          # throwaway; guards one local self-signed cert
+STORE="$HOME/.padkeyboard-signing"
+P12="$STORE/padkeyboard.p12"
 
 mkdir -p "$STORE"; chmod 700 "$STORE"
 
@@ -53,7 +53,7 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" 
 
 echo "[4/4] Search list..."
 EXISTING=$(security list-keychains -d user | sed 's/[[:space:]]*"//; s/"$//')
-echo "$EXISTING" | grep -q allykeyboard.keychain || security list-keychains -d user -s "$KC" $EXISTING
+echo "$EXISTING" | grep -q padkeyboard.keychain || security list-keychains -d user -s "$KC" $EXISTING
 
 echo
 echo "Done. The identity signs but is not trusted for verification — that is"
@@ -61,5 +61,5 @@ echo "expected for a self-signed certificate and does not affect the grant."
 security find-identity "$KC" | grep -F "$NAME" | head -2 || true
 echo
 echo "For releases, put the same identity into the repository secrets:"
-echo "  gh secret set SIGNING_P12_BASE64 --repo umkasanki/ally-keyboard < <(base64 -i \"$P12\")"
-echo "  gh secret set SIGNING_P12_PASSWORD --repo umkasanki/ally-keyboard --body $KCPASS"
+echo "  gh secret set SIGNING_P12_BASE64 --repo GJR787878/PadKeyboard < <(base64 -i \"$P12\")"
+echo "  gh secret set SIGNING_P12_PASSWORD --repo GJR787878/PadKeyboard --body $KCPASS"

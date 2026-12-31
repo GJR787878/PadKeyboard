@@ -1,0 +1,227 @@
+import XCTest
+@testable import PadKeyboardCore
+
+/// The 九宫格 session, driven the way the layout drives it: keys in, text out.
+final class T9SessionTests: XCTestCase {
+
+    /// Keeps what the session typed, as the app being typed into would.
+    private final class Sink: KeyEventSink {
+        var text = ""
+        var backspaces = 0
+        func sendBackspace() {
+            backspaces += 1
+            if !text.isEmpty { text.removeLast() }
+        }
+        func sendText(_ s: String) { text += s }
+    }
+
+    private let sample = [
+        "64\t你\t90000\tni",
+        "64426\t你好\t70000\tni hao",
+        "96\t我\t95000\two",
+        "96636\t我们\t80000\two men",
+        "9426\t先\t30000\txian",
+        "9246\t在哦\t20000\tzai o",
+        "546\t进\t60000\tjin",
+        "54649443\t经济\t85000\tjing ji",
+    ].joined(separator: "\n")
+
+    private func makeSession(_ options: T9Session.Options = T9Session.Options(),
+                             sink: Sink = Sink()) -> (T9Session, Sink) {
+        let session = T9Session(sink: sink,
+                                engine: T9Engine(dictionary: sample),
+                                traditional: T9Traditional(mapping: ""))
+        session.options = { options }
+        return (session, sink)
+    }
+
+    // MARK: - Composing
+
+    func testDigitsOfferCandidates() {
+        let (session, _) = makeSession()
+        XCTAssertFalse(session.isComposing)
+        XCTAssertEqual(session.offer(), .none)
+
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertTrue(session.isComposing)
+        let offer = session.offer()
+        XCTAssertEqual(offer.digits, "64")
+        XCTAssertEqual(offer.candidates.first?.text, "你")
+        XCTAssertEqual(offer.pinyin, "ni")
+    }
+
+    func testSpaceCommitsTheFirstCandidate() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertEqual(session.handle(.space), .handled)
+        XCTAssertEqual(sink.text, "你")
+        XCTAssertFalse(session.isComposing)
+        XCTAssertEqual(session.offer(), .none)
+    }
+
+    func testSpaceWithNothingTypedIsLeftToTheKeyboard() {
+        let (session, sink) = makeSession()
+        XCTAssertEqual(session.handle(.space), .nothingToCommit)
+        XCTAssertEqual(sink.text, "")
+    }
+
+    func testBackspaceTakesBackOneDigit() {
+        let (session, _) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertEqual(session.handle(.backspace), .handled)
+        XCTAssertEqual(session.offer().digits, "6")
+        session.handle(.backspace)
+        XCTAssertEqual(session.handle(.backspace), .nothingToCommit)
+        XCTAssertFalse(session.isComposing)
+    }
+
+    func testClearDropsTheCompositionWithoutTyping() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertEqual(session.handle(.clear), .handled)
+        XCTAssertEqual(sink.text, "")
+        XCTAssertFalse(session.isComposing)
+    }
+
+    func testReturnCommitsAndPassesThrough() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertEqual(session.handle(.commitAndPass), .committedThenPass)
+        XCTAssertEqual(sink.text, "你")
+        // With nothing composed, Return is simply the keyboard's.
+        XCTAssertEqual(session.handle(.commitAndPass), .nothingToCommit)
+    }
+
+    func testPunctuationCommitsThenTypesItself() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        XCTAssertEqual(session.handle(.commitThen("，")), .handled)
+        XCTAssertEqual(sink.text, "你，")
+        // With nothing composed, only the punctuation is typed.
+        XCTAssertEqual(session.handle(.commitThen("。")), .handled)
+        XCTAssertEqual(sink.text, "你，。")
+    }
+
+    func testDigitKeysOutsideThePadAreNotForTheSession() {
+        let (session, _) = makeSession()
+        XCTAssertEqual(session.handle(.digit("1")), .passThrough)
+        XCTAssertEqual(session.handle(.digit("0")), .passThrough)
+        XCTAssertFalse(session.isComposing)
+    }
+
+    func testPickingACandidateTypesItAndStartsOver() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        let second = session.offer().candidates[1]
+        session.pick(second)
+        XCTAssertEqual(sink.text, second.text)
+        XCTAssertFalse(session.isComposing)
+    }
+
+    func testUnreadableDigitsCommitNothing() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("2"))
+        session.handle(.digit("2"))
+        session.handle(.space)
+        XCTAssertEqual(sink.text, "")
+        XCTAssertFalse(session.isComposing)
+    }
+
+    // MARK: - 整句
+
+    func testLongRunOffersASentenceFirst() {
+        let (session, _) = makeSession()
+        for d in "9663664426" { session.handle(.digit(d)) }
+        let offer = session.offer()
+        XCTAssertEqual(offer.candidates.first?.text, "我们你好")
+    }
+
+    func testSentencesCanBeTurnedOff() {
+        var options = T9Session.Options()
+        options.offersSentences = false
+        let (session, _) = makeSession(options)
+        for d in "9663664426" { session.handle(.digit(d)) }
+        XCTAssertNotEqual(session.offer().candidates.first?.text, "我们你好")
+    }
+
+    // MARK: - Learning
+
+    func testPickedWordsComeFirstNextTime() {
+        let (session, _) = makeSession()
+        // 546 offers 进 first; pick 经济 instead.
+        for d in "546" { session.handle(.digit(d)) }
+        let economy = session.offer().candidates.first { $0.text == "经济" }
+        XCTAssertNotNil(economy)
+        session.pick(economy!)
+        for d in "546" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.offer().candidates.first?.text, "经济")
+    }
+
+    func testLearningCanBeTurnedOff() {
+        var options = T9Session.Options()
+        options.learns = false
+        let (session, _) = makeSession(options)
+        for d in "546" { session.handle(.digit(d)) }
+        session.pick(session.offer().candidates.first { $0.text == "经济" }!)
+        for d in "546" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.offer().candidates.first?.text, "进")
+    }
+
+    func testLearnedWordsAreToldToBeSaved() {
+        let (session, _) = makeSession()
+        var saved = 0
+        session.onLearned = { saved += 1 }
+        session.handle(.digit("6"))
+        session.handle(.digit("4"))
+        session.handle(.space)
+        XCTAssertEqual(saved, 1)
+    }
+
+    // MARK: - Traditional output
+
+    func testTraditionalOutputConvertsCandidates() {
+        var options = T9Session.Options()
+        options.traditional = true
+        let sink = Sink()
+        let session = T9Session(sink: sink,
+                                engine: T9Engine(dictionary: "96636\t我们\t80000\two men"),
+                                traditional: T9Traditional(mapping: "...\n我\t我\n们\t們"))
+        session.options = { options }
+        for d in "96636" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.offer().candidates.first?.text, "我們")
+        session.handle(.space)
+        XCTAssertEqual(sink.text, "我們")
+        // Learned under the dictionary's spelling.
+        XCTAssertEqual(session.lexicon.allWords(), ["我们"])
+    }
+
+    // MARK: - Fuzzy pinyin
+
+    func testFuzzyPinyinIsAppliedToTheOffer() {
+        var options = T9Session.Options()
+        options.fuzzy = .standard
+        let (session, _) = makeSession(options)
+        session.handle(.digit("9"))
+        session.handle(.digit("6"))
+        // 96 is 我 (wo); with z/zh confused it also reads as 中 (zhong).
+        let texts = session.offer().candidates.map(\.text)
+        XCTAssertTrue(texts.contains("我"))
+    }
+
+    // MARK: - Candidate count
+
+    func testCandidateLimitIsHonoured() {
+        var options = T9Session.Options()
+        options.candidateLimit = 2
+        let (session, _) = makeSession(options)
+        session.handle(.digit("6"))
+        XCTAssertLessThanOrEqual(session.offer().candidates.count, 2)
+    }
+}

@@ -50,7 +50,7 @@ an extra later).
 
 ## Design
 
-### 1. Model (AllyKeyboardCore, Codable, tested)
+### 1. Model (PadKeyboardCore, Codable, tested)
 
 ```swift
 struct KeyboardLayout: Codable, Equatable, Identifiable {
@@ -98,7 +98,7 @@ enum KeyAction: Codable, Equatable {
 
 ### 2. Storage
 
-- `~/Library/Application Support/AllyKeyboard/Layouts/<uuid>.json`, one file per
+- `~/Library/Application Support/PadKeyboard/Layouts/<uuid>.json`, one file per
   user layout (and per edited built-in); the active layout's id in `Settings`
   (`activeLayoutID`, default: Standard). Each file carries the layout's sizes
   (`geometry`: key width and height, gaps, padding); a file without them gets
@@ -223,7 +223,7 @@ steppers — and Undo for every change.
 
 ### 7. Import and export
 
-Plain JSON (`.allykeyboard-layout`), versioned; import validates and refuses a
+Plain JSON (`.padkeyboard-layout`), versioned; import validates and refuses a
 file it cannot read rather than half-loading it.
 
 ## Phases

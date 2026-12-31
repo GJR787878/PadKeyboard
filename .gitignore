@@ -35,6 +35,6 @@ build/
 tools/make-icon
 
 # Release build + artifacts
-AllyKeyboard/build-release/
-AllyKeyboard-*.zip
-AllyKeyboard-*.dmg
+PadKeyboard/build-release/
+PadKeyboard-*.zip
+PadKeyboard-*.dmg

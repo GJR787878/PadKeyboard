@@ -1,4 +1,4 @@
-# AllyKeyboard — Project Context for Claude Code
+# PadKeyboard — Project Context for Claude Code
 
 ## What is this project
 macOS virtual keyboard for head tracker / headmouse users.
@@ -9,7 +9,7 @@ Personal use project, not for App Store distribution.
 - Language: Swift
 - Framework: **AppKit** (NOT SwiftUI)
 - Key APIs: CGEvent (key simulation), AXUIElement (accessibility), NSWindow.level = .floating
-- Xcode project: `AllyKeyboard/AllyKeyboard.xcodeproj`
+- Xcode project: `PadKeyboard/PadKeyboard.xcodeproj`
 
 ## Development workflow
 - Code lives at: `~/projects/ally-keyboard`
@@ -18,8 +18,8 @@ Personal use project, not for App Store distribution.
 
 ## Building & testing
 ```bash
-cd ~/projects/ally-keyboard/AllyKeyboard
-xcodebuild -scheme AllyKeyboard -configuration Debug build
+cd ~/projects/ally-keyboard/PadKeyboard
+xcodebuild -scheme PadKeyboard -configuration Debug build
 ```
 
 ## Current state

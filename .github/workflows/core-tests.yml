@@ -10,7 +10,7 @@ jobs:
     container: swift:6.0
     defaults:
       run:
-        working-directory: AllyKeyboardCore
+        working-directory: PadKeyboardCore
     steps:
       - uses: actions/checkout@v4
       - name: Run swift test

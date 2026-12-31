@@ -1,13 +1,23 @@
 # Third-party notices
 
-PadKeyboard's own source code is MIT (see [LICENSE](LICENSE)), inherited from
-[AllyKeyboard](https://github.com/umkasanki/ally-keyboard) © 2026 Oleg Tishkin.
-Two bundled **data files** come from other projects and carry their own terms,
-separate from the code.
+PadKeyboard's own source code is MIT (see [LICENSE](LICENSE)). It was originally forked from
+**[AllyKeyboard](https://github.com/umkasanki/ally-keyboard)** © 2026 Oleg Tishkin, also MIT;
+those parts remain under the original copyright and are acknowledged here with thanks.
+Two bundled **data files** come from other projects and carry their own terms, separate from the
+code.
+
+## Upstream project — AllyKeyboard (MIT)
+
+- **AllyKeyboard** — https://github.com/umkasanki/ally-keyboard — © 2026 Oleg Tishkin, MIT License.
+- PadKeyboard started as a Chinese-input adaptation of AllyKeyboard (app shell, base layouts,
+  suggestion engine, layout editor, FocusWatcher etc.). Names, icons, bundle artifacts and the
+  added Chinese/T9 features are PadKeyboard's own; the inherited code keeps AllyKeyboard's MIT
+  licence and copyright notice in [LICENSE](LICENSE).
+- The app's About page and README credit AllyKeyboard as the original project.
 
 ## 九宫格 word list — `t9_dictionary.txt`
 
-`AllyKeyboardCore/Sources/AllyKeyboardCore/Resources/t9_dictionary.txt`
+`PadKeyboardCore/Sources/PadKeyboardCore/Resources/t9_dictionary.txt`
 (899,965 entries, built by `tools/build_t9_dictionary.py`).
 
 | Source | Licence | Used for |
@@ -31,7 +41,7 @@ verbatim copy of either.
 
 ## 简→繁 table — `t9_traditional.txt`
 
-`AllyKeyboardCore/Sources/AllyKeyboardCore/Resources/t9_traditional.txt`
+`PadKeyboardCore/Sources/PadKeyboardCore/Resources/t9_traditional.txt`
 (27,997 mappings) is generated from OpenCC's `s2t` tables.
 
 | Source | Licence |

@@ -9,7 +9,7 @@ name: Release
 #   • this project builds with xcodebuild, not SwiftPM;
 #   • the version lives in MARKETING_VERSION (GENERATE_INFOPLIST_FILE is YES),
 #     so the tag is passed as a build setting rather than stamped into a plist;
-#   • the Homebrew cask (umkasanki/homebrew-tap, Casks/allykeyboard.rb) is not
+#   • the Homebrew cask is not updated by this workflow.
 #     updated here: once the release is published, set its `version` and the
 #     `sha256` of the .dmg by hand, then commit and push the tap.
 
@@ -40,25 +40,25 @@ jobs:
 
       - name: Test core
         run: swift test
-        working-directory: AllyKeyboardCore
+        working-directory: PadKeyboardCore
 
       - name: Import stable signing identity
         if: env.SIGNING_P12_BASE64 != ''
         run: |
-          KC="$HOME/Library/Keychains/allykeyboard.keychain-db"
-          security create-keychain -p allykeyboard "$KC"
+          KC="$HOME/Library/Keychains/padkeyboard.keychain-db"
+          security create-keychain -p padkeyboard "$KC"
           security set-keychain-settings "$KC"          # no auto-lock
-          security unlock-keychain -p allykeyboard "$KC"
+          security unlock-keychain -p padkeyboard "$KC"
           echo "$SIGNING_P12_BASE64" | base64 --decode > /tmp/signing.p12
           security import /tmp/signing.p12 -k "$KC" -P "$SIGNING_P12_PASSWORD" -A -T /usr/bin/codesign
           rm -f /tmp/signing.p12
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | sed 's/"//g')
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k allykeyboard "$KC" >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k padkeyboard "$KC" >/dev/null
           # NOT `find-identity -v -p codesigning`: `-v` keeps only identities
           # macOS considers *trusted*, and a self-signed certificate never is.
           # That flag silently produced an empty name in v1.2.0 and the release
           # went out ad-hoc signed.
-          NAME="AllyKeyboard Self-Signed"
+          NAME="PadKeyboard Self-Signed"
           if ! security find-identity "$KC" | grep -qF "$NAME"; then
             echo "::error::the identity '$NAME' is not in the keychain after import"
             security find-identity "$KC" | tail -5
@@ -79,8 +79,8 @@ jobs:
             KEYCHAIN_FLAG="OTHER_CODE_SIGN_FLAGS=--keychain ${SIGN_KEYCHAIN}"
           fi
           xcodebuild \
-            -project AllyKeyboard/AllyKeyboard.xcodeproj \
-            -scheme AllyKeyboard \
+            -project PadKeyboard/PadKeyboard.xcodeproj \
+            -scheme PadKeyboard \
             -configuration Release \
             -derivedDataPath build \
             MARKETING_VERSION=${{ steps.ver.outputs.version }} \
@@ -95,9 +95,9 @@ jobs:
           # identity was supposed to be used. A release that is quietly signed
           # with nothing costs the user their Accessibility grant, and nothing
           # in the log would have said so.
-          codesign -dv --verbose=2 build/Build/Products/Release/AllyKeyboard.app 2>&1 | grep -E 'Authority|Signature|Identifier=' || true
+          codesign -dv --verbose=2 build/Build/Products/Release/PadKeyboard.app 2>&1 | grep -E 'Authority|Signature|Identifier=' || true
           if [ "$IDENTITY" != "-" ]; then
-            codesign -dv --verbose=2 build/Build/Products/Release/AllyKeyboard.app 2>&1 \
+            codesign -dv --verbose=2 build/Build/Products/Release/PadKeyboard.app 2>&1 \
               | grep -qF "Authority=$IDENTITY" || {
                 echo "::error::asked to sign as '$IDENTITY' but the app is not signed with it"
                 exit 1
@@ -108,13 +108,13 @@ jobs:
         run: |
           set -euo pipefail
           V=${{ steps.ver.outputs.version }}
-          APP=build/Build/Products/Release/AllyKeyboard.app
+          APP=build/Build/Products/Release/PadKeyboard.app
           mkdir -p dist/stage
           cp -R "$APP" dist/stage/
           ln -s /Applications dist/stage/Applications
-          hdiutil create -volname "AllyKeyboard" -srcfolder dist/stage \
-                         -ov -format UDZO "dist/AllyKeyboard-$V.dmg"
-          ditto -c -k --keepParent "$APP" "dist/AllyKeyboard-$V.zip"
+          hdiutil create -volname "PadKeyboard" -srcfolder dist/stage \
+                         -ov -format UDZO "dist/PadKeyboard-$V.dmg"
+          ditto -c -k --keepParent "$APP" "dist/PadKeyboard-$V.zip"
           ls -lh dist
 
       - name: Publish GitHub Release
@@ -124,6 +124,6 @@ jobs:
           V=${{ steps.ver.outputs.version }}
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "AllyKeyboard $V" \
+            --title "PadKeyboard $V" \
             --generate-notes \
-            "dist/AllyKeyboard-$V.dmg" "dist/AllyKeyboard-$V.zip"
+            "dist/PadKeyboard-$V.dmg" "dist/PadKeyboard-$V.zip"

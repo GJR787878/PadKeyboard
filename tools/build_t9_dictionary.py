@@ -24,7 +24,7 @@ Why the weights are blended
 
 Output
 ------
-AllyKeyboardCore/Sources/AllyKeyboardCore/Resources/t9_dictionary.txt
+PadKeyboardCore/Sources/PadKeyboardCore/Resources/t9_dictionary.txt
 Each line is: <t9-digits>\t<word>\t<score>\t<pinyin>
   score  = 融合分 × 100000 (Int)，范围 0 ~ 100000
   pinyin = 空格分隔的无声调音节，用于显示拼音串与模糊音
@@ -298,7 +298,7 @@ def main():
 
     out = args.out or os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..",
-        "AllyKeyboardCore", "Sources", "AllyKeyboardCore",
+        "PadKeyboardCore", "Sources", "PadKeyboardCore",
         "Resources", "t9_dictionary.txt")
     os.makedirs(os.path.dirname(os.path.normpath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

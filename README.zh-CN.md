@@ -1,7 +1,14 @@
-# PadKeyboard（AllyKeyboard 中文改版）
+# PadKeyboard
 
-基于开源项目 [AllyKeyboard](https://github.com/umkasanki/ally-keyboard)（MIT，© Oleg Tishkin）修改，
-为在平板上运行 macOS 的场景（如 `yzddmr6/onepluspad-2pro-macos`）做了中文输入法适配和几处调整。
+面向平板运行 macOS 场景的悬浮屏幕键盘，主打**九宫格 T9 中文输入**与手机式悬浮布局。
+
+本项目最初基于开源项目 [AllyKeyboard](https://github.com/umkasanki/ally-keyboard)（MIT，© Oleg Tishkin）改造，
+为 `yzddmr6/onepluspad-2pro-macos` 这类平板 macOS 环境做中文输入适配；经过多轮改造后已独立为本仓库
+（**PadKeyboard**，应用、图标、模块与安装包均使用自己的名称），并按 MIT 继续开源，原始版权与致谢见
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 和 [LICENSE](LICENSE)。
+
+> 从旧版 AllyKeyboard 升级：两者的 Bundle ID 相同，直接覆盖安装即可；首次启动会自动把
+> `~/Library/Application Support/AllyKeyboard` 的布局、词频与短语迁移到 `PadKeyboard` 目录。
 
 ## 相比原版的改动
 
@@ -76,6 +83,12 @@
      短输入在主线程全量排序（两阶段上界剪枝）、切布局时候选栏被输入源通知清空。
    - **26 键底行**：加 `.` `,` `?` 三个英文标点（原来英文打句号要翻符号页）。
    - **输入源**：九宫格把系统切到 ABC 后，键盘收起时还原回用户原来的输入源。
+12. **更名 PadKeyboard 与全新图标（v2.6）**
+   - 应用、进程、源码模块（`PadKeyboardCore`）、安装包（`PadKeyboard-*.dmg/.zip`）、
+     布局扩展名（`.padkeyboard-layout`）、自签名证书名与键链全部换成 PadKeyboard 自己的命名。
+   - 新图标：蓝紫渐变圆角方图 + 3×3 九宫格数字键（`tools/make-icon.py` 生成，`tools/AppIcon.svg` 为矢量参考）。
+   - 首次启动自动迁移旧 `AllyKeyboard` 的应用支持目录（布局、词频、短语）；Bundle ID 不变，可直接覆盖安装。
+   - 设置「关于」页保留对上游 AllyKeyboard 的致谢。
 
 其余功能（拖动、缩放、语言键、顶部收起键、悬浮球 launcher、多布局、置顶不抢焦点等）全部保留原样。
 
@@ -85,10 +98,10 @@
 2. 这是 GitHub Actions 构建的 ad-hoc 签名包，第一次打开会被 Gatekeeper 拦住：
    到「系统设置 → 隐私与安全性」底部点「仍要打开」；如果打不开，在终端执行：
    ```sh
-   sudo xattr -dr com.apple.quarantine /Applications/AllyKeyboard.app
-   open /Applications/AllyKeyboard.app
+   sudo xattr -dr com.apple.quarantine /Applications/PadKeyboard.app
+   open /Applications/PadKeyboard.app
    ```
-3. 「系统设置 → 隐私与安全性 → 辅助功能」里打开 **AllyKeyboard**，然后重启 App
+3. 「系统设置 → 隐私与安全性 → 辅助功能」里打开 **PadKeyboard**，然后重启 App
    （权限是启动时读取的）。
 4. 菜单栏会出现键盘图标：左键显示/隐藏键盘，右键是菜单（Settings…、布局切换等）。
    键盘可以从任意空白处或按键上拖走；右上角黄色按钮收起为悬浮球。
@@ -100,7 +113,7 @@
 - 标准 26 键布局：看键盘上的国旗键：显示 🇺🇸 是 ABC，点一下切到简体拼音（显示 🇨🇳）。或者用系统菜单栏的
   输入法菜单切换。
 - 切到简体拼音后，打字母会出现系统自带的候选条；空格选第一个候选，数字键选其他候选，
-  回车确认原始拼音，Esc 取消组合。此时不会再弹 AllyKeyboard 的英文候选栏。
+  回车确认原始拼音，Esc 取消组合。此时不会再弹 PadKeyboard 的英文候选栏。
 - 在「系统设置 → 键盘 → 输入法」里确认已添加「简体拼音」。
 
 ## 构建
@@ -108,7 +121,7 @@
 需要 macOS 26+ 和 Xcode（GitHub Actions 上 `macos-latest` 即可）：
 
 ```sh
-xcodebuild -project AllyKeyboard/AllyKeyboard.xcodeproj -scheme AllyKeyboard \
+xcodebuild -project PadKeyboard/PadKeyboard.xcodeproj -scheme PadKeyboard \
   -configuration Release -derivedDataPath build build
 ```
 
@@ -122,7 +135,7 @@ MIT，见 [LICENSE](LICENSE)。原始版权归 Oleg Tishkin / AllyKeyboard 贡�
 
 程序里的数据文件另有来源，逐项列在 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)：
 
-- 九宫格词库（`AllyKeyboardCore/.../Resources/t9_dictionary.txt`）由雾凇拼音 rime-ice（GPL-3.0）的
+- 九宫格词库（`PadKeyboardCore/.../Resources/t9_dictionary.txt`）由雾凇拼音 rime-ice（GPL-3.0）的
   字表与词库、以及 SUBTLEX-CH（CC BY 4.0）的口语词频生成，该数据文件同样按 **GPL-3.0** 提供；
   程序的其余部分仍是 MIT，两者分别适用。
 - 九宫格繁简表（`t9_traditional.txt`）由 OpenCC 的 s2t 表（Apache-2.0）生成。

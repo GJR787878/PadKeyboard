@@ -58,7 +58,7 @@ edits).
 | Modifier | ⇧ ⌃ ⌥ ⌘ fn, held for the next key; with fn the top row is F1–F12 and the arrows Home, End, Page Up and Down, as on Apple's Accessibility Keyboard |
 | Press Keyboard Shortcut | one or more shortcuts, pressed in turn |
 | System Event | sound, brightness, music, Mission Control, Spotlight, Launchpad, the input source |
-| Keyboard | one of AllyKeyboard's own commands — hide, screenshot, the app switcher, translate, **Show Phrases**, next or chosen layout, settings |
+| Keyboard | one of PadKeyboard's own commands — hide, screenshot, the app switcher, translate, **Show Phrases**, next or chosen layout, settings |
 | Open App | an app chosen with **Choose…** |
 | Run Command from Shortcuts App | one of your Shortcuts, picked from a list |
 | AppleScript | a script, run in the background |
@@ -98,9 +98,9 @@ presses: it cannot tell whether the thing was stopped in another way.
 
 Built-in layouts can be edited too; **Reset to Factory** brings the original
 back. Each layout is one JSON file in
-`~/Library/Application Support/AllyKeyboard/Layouts`.
+`~/Library/Application Support/PadKeyboard/Layouts`.
 
-**Export…** writes the layout on screen to an `.allykeyboard-layout` file (the
+**Export…** writes the layout on screen to an `.padkeyboard-layout` file (the
 same JSON); **Import…** reads one. An import is added beside the layouts
 already there — never in place of one — and a file that cannot be read, comes
 from a newer version of the app, or has no keys is refused with a message

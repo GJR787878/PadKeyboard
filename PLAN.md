@@ -24,8 +24,8 @@ with its reason. New wishes are taken up as features of their own, not added to 
 
 - [x] **0.1** Create Xcode project on MacInCloud
   - App type: macOS App, AppKit (not SwiftUI), Swift
-  - Bundle ID: `com.umkasanki.AllyKeyboard`
-  - Product name: `AllyKeyboard`
+  - Bundle ID: `com.umkasanki.PadKeyboard`
+  - Product name: `PadKeyboard`
 - [x] **0.2** Add `.gitignore` for Xcode (xcuserdata, DerivedData, .DS_Store)
 - [x] **0.3** First commit and push from MacInCloud to GitHub
 - [x] **0.4** `git pull` in WSL — verify files appear correctly
@@ -88,16 +88,16 @@ with its reason. New wishes are taken up as features of their own, not added to 
 - [x] **3.1** Create `TextTracker` — tracks characters sent via `KeySender`, maintains current word buffer
   - Reset buffer on Space / Enter / Punctuation
   - Update on Backspace
-  - Lives in `AllyKeyboardCore` SPM package (platform-independent, no AppKit) — built & tested on Linux (WSL)
+  - Lives in `PadKeyboardCore` SPM package (platform-independent, no AppKit) — built & tested on Linux (WSL)
   - `KeyInput` enum + `KeyInput.from(keyID:shifted:)` mirrors `KeySender` vocabulary
 - [x] **3.2** Create `PredictionEngine` — wraps `NSSpellChecker.completions(forPartialWordRange:)`
   - Returns up to 5 suggestions for current buffer
-  - Protocol `PredictionEngine` + portable `DictionaryPredictionEngine` done in `AllyKeyboardCore` (tested on Linux)
+  - Protocol `PredictionEngine` + portable `DictionaryPredictionEngine` done in `PadKeyboardCore` (tested on Linux)
   - Done on Mac: `SpellCheckerPredictionEngine` adapter over `NSSpellChecker` (locale from the active input source)
 - [x] **3.3** `SuggestionBarView` — vertical list in a separate **docked balloon panel** (non-activating `NSPanel`, triangular tail pointing at the keyboard); docks above/below by available screen space, follows the keyboard on move. Flat rows on the keyboard background, hover highlight, typed prefix bright / completion dimmed.
-- [x] **3.4** Connected: keystrokes feed `TextTracker` (actual layout character), `SpellCheckerPredictionEngine` → docked panel. `AllyKeyboardCore` linked as a local Swift Package.
+- [x] **3.4** Connected: keystrokes feed `TextTracker` (actual layout character), `SpellCheckerPredictionEngine` → docked panel. `PadKeyboardCore` linked as a local Swift Package.
 - [x] **3.5** Clicking a suggestion: delete current partial word (send N Backspaces), send suggestion + Space
-  - Logic done in `AllyKeyboardCore`: `SuggestionApplier.plan(...)` → `ReplacementPlan` (backspaces + text), keeps common prefix to minimise keystrokes. Tested on Linux.
+  - Logic done in `PadKeyboardCore`: `SuggestionApplier.plan(...)` → `ReplacementPlan` (backspaces + text), keeps common prefix to minimise keystrokes. Tested on Linux.
   - Done on Mac: plan applied via `KeySender` on click (Backspaces + `sendText`), `TextTracker` reset after.
 - [x] **3.6** Russian (and any enabled language) suggestions — NSSpellChecker locale follows the active input source.
 - [x] **3.7** Language switch button (`InputSourceSwitcher`): cycles the system input source (any enabled language), relabels keys to the active layout via `UCKeyTranslate`, types layout-correct characters (keycode-based, not unicode), shows a rounded flag card of the current language (flagpack SVG assets). Spell-checker locale to follow in prediction work.
@@ -118,7 +118,7 @@ with its reason. New wishes are taken up as features of their own, not added to 
 ## Phase 5 — Settings & Persistence
 > Goal: user can configure keyboard without editing files
 
-- [x] **5.1** `Settings` + `SettingsStore` in `AllyKeyboardCore` (UserDefaults / JSON, lenient decode of old data): keyboard size (percent, 100% = base scale), show-suggestions flag, saved phrases. Tested on Linux/CI (40 tests).
+- [x] **5.1** `Settings` + `SettingsStore` in `PadKeyboardCore` (UserDefaults / JSON, lenient decode of old data): keyboard size (percent, 100% = base scale), show-suggestions flag, saved phrases. Tested on Linux/CI (40 tests).
 - [x] **5.2** `SettingsWindowController` — tabbed window (`.modalPanel`, above the keyboard):
   - General: launch-at-login + keyboard size (editable percent field, −/+ 5% steps, manual entry)
   - Suggestions: toggle word predictions + saved-phrases editor (one per line)
@@ -157,9 +157,9 @@ with its reason. New wishes are taken up as features of their own, not added to 
 > Ad-hoc signing changes the code hash every build, so the Accessibility grant
 > was resetting on each rebuild. Fixed with a stable self-signed identity.
 
-- `AllyKeyboard/setup-signing.sh` — one-time: creates a self-signed "AllyKeyboard Local"
+- `PadKeyboard/setup-signing.sh` — one-time: creates a self-signed "PadKeyboard Local"
   identity in a dedicated keychain (`allykeyboard.keychain-db`), codesign-accessible over SSH.
-- `AllyKeyboard/build-signed.sh` — `xcodebuild` + re-sign the `.app` with that identity.
+- `PadKeyboard/build-signed.sh` — `xcodebuild` + re-sign the `.app` with that identity.
   Stable designated requirement → TCC keeps the Accessibility grant across rebuilds.
 
 ---
@@ -170,7 +170,7 @@ with its reason. New wishes are taken up as features of their own, not added to 
 - [x] **A** Menu-bar `StatusBarController` — Show/Hide + Quit; left click toggles, right/ctrl click opens the menu.
 - [x] **B** (revisited) Kept `.regular` with a Dock icon instead of hiding the app — the non-activating panel already preserves focus, so `LSUIElement` isn't needed.
 - [x] **C** Window: `.fullScreenAuxiliary` added + `level = .statusBar`.
-- [x] **D** Settings model in `AllyKeyboardCore` + `SettingsStore` (UserDefaults) — done in Phase 5.
+- [x] **D** Settings model in `PadKeyboardCore` + `SettingsStore` (UserDefaults) — done in Phase 5.
 - [x] **E** Launch-at-login via `SMAppService` (`LoginItem`) — done in 6.3.
 - [x] **F** `KeyEventSink` port in Core so `TextTracker → SuggestionApplier → sink` is testable end-to-end without AppKit
   — done 2026-11-15: `SuggestionSession` decides what is offered, what a pick sends and what is
@@ -282,7 +282,7 @@ menu-bar + right-click control (full menu), runs as agent app (LSUIElement — n
 every key dimmed except the one it types a letter with, decided from the character the key currently shows so a layout change re-decides it, with hover/press brighten; screenshot key that hides the keyboard first and then opens the system capture panel, systemRed active keys, pointing-hand cursor,
 two dark themes (custom / system colors, effective-appearance-safe), drag keyboard by keys/
 panels (grabbing cursor + click cooldown), stable code signing, redesigned app icon.
-`AllyKeyboardCore` is a local Swift Package with 57 tests green on Linux CI.
+`PadKeyboardCore` is a local Swift Package with 57 tests green on Linux CI.
 
 ## The window level was being thrown away. 2026-10-04
 
@@ -307,7 +307,7 @@ since the level was raised on 2026-09-13. The raise never reached a single windo
 
 | | before | after |
 |---|---|---|
-| AllyKeyboard | 3 | 1500 |
+| PadKeyboard | 3 | 1500 |
 | launcher button | 3 | 1500 |
 | Dock | 20 | 20 |
 | Spotlight | 23 | 23 |
@@ -319,7 +319,7 @@ where Apple's own on-screen keyboard sits.
 
 **What the measurement ruled out, before any code was changed:** the keyboard was never
 taking focus. Across a full recording the frontmost application never once became
-AllyKeyboard — it stayed on a menu-bar agent the whole time — while Spotlight opened and
+PadKeyboard — it stayed on a menu-bar agent the whole time — while Spotlight opened and
 closed. The panel is non-activating in the storyboard, `canBecomeKey` is `false`, and the
 installed binary carried no trace of the removed `takeFront`. The user's own test settled the
 rest: pressing `^`, which is an empty branch in `KeySender` and sends nothing at all, closed
