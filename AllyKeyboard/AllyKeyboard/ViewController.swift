@@ -2249,7 +2249,7 @@ class ViewController: NSViewController {
     private final class NineKeySink: KeyEventSink {
         private weak var controller: ViewController?
         init(controller: ViewController) { self.controller = controller }
-        func sendBackspace() { KeySender.sendBackspace() }
+        func sendBackspace() { KeySender.send("Backspace") }
         func sendText(_ text: String) {
             if InputSourceSwitcher.isComposingInputMethod() { InputSourceSwitcher.selectEnglishLayout() }
             KeySender.sendText(text)
