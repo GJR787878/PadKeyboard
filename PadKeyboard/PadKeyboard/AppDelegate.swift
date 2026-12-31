@@ -199,8 +199,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         screenshotWatch = timer
     }
 
+    /// Any touch, click, key or scroll on our own windows — including a
+    /// tablet touch, which never moves the mouse pointer — resets the idle
+    /// fade and brings a faded keyboard back to full opacity.
+    func noteUserActivity() {
+        dimmer.noteUserActivity()
+    }
+
     /// Show the keyboard and hide the floating launcher.
     func showKeyboard() {
+        dimmer.noteUserActivity()
         launcher?.hide()
         guard let panel = keyboardPanel() else { return }
         panel.animationBehavior = .none   // ours only; the system's own nudges the frame

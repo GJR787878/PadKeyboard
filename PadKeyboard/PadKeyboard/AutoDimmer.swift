@@ -72,12 +72,19 @@ final class AutoDimmer {
             timer.tolerance = 0.3
             RunLoop.main.add(timer, forMode: .common)
             tick = timer
-            let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
-            if let global = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-                self?.pointerMoved()
+            // Touch screens send touches (handled by DirectTouchRecognizer and
+            // the controllers themselves) and never move the mouse pointer.
+            // Clicks and scrolls count too: a person clicking in another app
+            // without moving the pointer is still here, and a click on one of
+            // our own windows must wake the keyboard.
+            let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
+                                                .otherMouseDragged, .leftMouseDown, .rightMouseDown,
+                                                .otherMouseDown, .scrollWheel]
+            if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { [weak self] event in
+                self?.handle(event, onUs: false)
             }) { monitors.append(global) }
-            if let local = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
-                self?.pointerMoved(); return event
+            if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
+                self?.handle(event, onUs: true); return event
             }) { monitors.append(local) }
             // Entering or leaving full screen is checked at once, not up to a second later.
             spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -90,6 +97,43 @@ final class AutoDimmer {
             spaceObserver = nil
         }
         everySecond()
+    }
+
+    /// A touch, click, key or scroll on one of our windows. It wakes the
+    /// keyboard in both fade modes, including a tablet's finger taps, which
+    /// arrive without any mouse movement.
+    func noteUserActivity() {
+        let now = Date()
+        if isVideoPlaying {
+            lastOnUs = now
+            setDimmed(false)
+        } else if fadesWhenIdle {
+            restartIdle()
+            setDimmed(false)
+        }
+    }
+
+    /// A click or scroll elsewhere in the session. It only counts for the idle
+    /// fade: during a film, only use of our own windows brings them back.
+    func noteActivityAnywhere() {
+        guard !isVideoPlaying, fadesWhenIdle else { return }
+        restartIdle()
+        setDimmed(false)
+    }
+
+    private func handle(_ event: NSEvent, onUs: Bool) {
+        if onUs {
+            noteUserActivity()
+            return
+        }
+        switch event.type {
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            pointerMoved()
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            noteActivityAnywhere()
+        default:
+            break
+        }
     }
 
     private func everySecond() {

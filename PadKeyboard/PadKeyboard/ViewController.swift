@@ -76,12 +76,15 @@ final class PointerButton: NSButton {
 
 final class CustomStatusBar: NSView {
 
-    private let titleIcon   = NSImageView()
+    /// Top-left settings entry, next to the Chinese layout buttons.
+    private let settingsBtn = PointerButton()
     private let nineLayoutBtn = NSButton()
     private let pinyinLayoutBtn = NSButton()
     private let minimizeBtn = PointerButton()
     /// Chosen from the top bar: the 九宫格 or the 26-key pinyin keyboard.
     var onSelectChineseLayout: ((UUID) -> Void)?
+    /// Open the settings window from the keyboard's own top-left gear.
+    var onOpenSettings: (() -> Void)?
     /// Shown while the app is not yet allowed under Accessibility — the keys
     /// would light up but type nothing. Tapping it opens the exact pane of
     /// System Settings where the switch is.
@@ -100,7 +103,7 @@ final class CustomStatusBar: NSView {
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
-        setupTitle()
+        setupSettingsButton()
         setupChineseLayoutButtons()
         setupMinimizeButton()
         setupPermissionButton()
@@ -111,10 +114,11 @@ final class CustomStatusBar: NSView {
         permissionTimer = timer
         refreshPermission()
         var constraints: [NSLayoutConstraint] = [
-            titleIcon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            titleIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleIcon.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
-            nineLayoutBtn.leadingAnchor.constraint(equalTo: titleIcon.trailingAnchor, constant: 8),
+            settingsBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            settingsBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
+            settingsBtn.widthAnchor.constraint(equalTo: settingsBtn.heightAnchor),
+            nineLayoutBtn.leadingAnchor.constraint(equalTo: settingsBtn.trailingAnchor, constant: 8),
             nineLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             nineLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
             nineLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
@@ -130,24 +134,26 @@ final class CustomStatusBar: NSView {
             permissionBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -8),
         ]
-        // Keep the glyph's aspect ratio (3-row keyboard is wider than tall).
-        if let image = titleIcon.image, image.size.height > 0 {
-            let aspect = image.size.width / image.size.height
-            constraints.append(titleIcon.widthAnchor.constraint(equalTo: titleIcon.heightAnchor, multiplier: aspect))
-        }
         NSLayoutConstraint.activate(constraints)
     }
 
-    private func setupTitle() {
-        titleIcon.translatesAutoresizingMaskIntoConstraints = false
-        titleIcon.imageScaling = .scaleProportionallyUpOrDown
-        if let image = NSImage(named: "keyboard-glyph") {
-            image.isTemplate = true
-            titleIcon.image = image
-            titleIcon.contentTintColor = NSColor(white: 1.0, alpha: 1.0)
+    private func setupSettingsButton() {
+        settingsBtn.translatesAutoresizingMaskIntoConstraints = false
+        settingsBtn.isBordered = false
+        settingsBtn.imagePosition = .imageOnly
+        if let image = NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: "设置") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            settingsBtn.image = image.withSymbolConfiguration(cfg)
         }
-        addSubview(titleIcon)
+        settingsBtn.contentTintColor = NSColor(white: 1.0, alpha: 1.0)
+        settingsBtn.target = self
+        settingsBtn.action = #selector(settingsTapped)
+        settingsBtn.toolTip = "设置"
+        settingsBtn.setAccessibilityLabel("设置")
+        addSubview(settingsBtn)
     }
+
+    @objc private func settingsTapped() { onOpenSettings?() }
 
     private func setupChineseLayoutButtons() {
         for (button, title, action) in [
@@ -683,14 +689,11 @@ class ViewController: NSViewController {
 
     // MARK: - Scale
 
-    var scale: CGFloat = AppConfig.Layout.keyboardScale {
-        didSet {
-            guard windowConfigured, let window = view.window else { return }
-            let size = keyboardSize
-            window.setContentSize(size)
-            buildKeyboard()
-        }
-    }
+    /// Current keyboard scale (1.0 = base layout constants; 100% = 1.2).
+    /// Corner dragging updates this continuously; the settings field stores
+    /// the rounded percentage. Callers that change it while shown also resize
+    /// the window and rebuild the keys.
+    private(set) var scale: CGFloat = AppConfig.Layout.keyboardScale
 
     // MARK: - Settings
 
@@ -704,6 +707,152 @@ class ViewController: NSViewController {
         settings.sizePercent = percent
         settingsStore.save(settings)
         scale = CGFloat(settings.scale)
+        guard windowConfigured, let window = view.window else { return }
+        window.setContentSize(keyboardSize)
+        buildKeyboard()
+    }
+
+    // MARK: - Corner resize
+
+    /// Side of the transparent corner drag targets, in points.
+    private let cornerResizeSide: CGFloat = 24
+
+    private struct CornerResizeSession {
+        let corner: ResizeCorner
+        let startPoint: NSPoint
+        let startFrame: NSRect
+        let startContentSize: NSSize
+        let startScale: CGFloat
+    }
+
+    private var cornerResize: CornerResizeSession?
+    private var resizeHandles: [CornerResizeHandle] = []
+
+    private func setupResizeHandles() {
+        guard resizeHandles.isEmpty else { return }
+        for corner in ResizeCorner.allCases {
+            let handle = CornerResizeHandle(corner: corner)
+            handle.autoresizingMask = corner.autoresizingMask
+            handle.onBegin = { [weak self] corner, point in self?.beginCornerResize(corner, at: point) }
+            handle.onMove = { [weak self] point in self?.updateCornerResize(to: point) }
+            handle.onEnd = { [weak self] in self?.endCornerResize() }
+            view.addSubview(handle)
+            resizeHandles.append(handle)
+        }
+        layoutResizeHandles()
+    }
+
+    /// Keep the four handles over the corners of the keyboard. They are not
+    /// torn down by `buildKeyboard()` so a drag in progress keeps its gesture.
+    private func layoutResizeHandles(size: NSSize? = nil) {
+        let s = size ?? view.bounds.size
+        for handle in resizeHandles {
+            handle.frame = handle.corner.frame(in: s, side: cornerResizeSide)
+        }
+    }
+
+    private func bringResizeHandlesToFront() {
+        guard cornerResize == nil else { return }
+        for handle in resizeHandles {
+            handle.removeFromSuperview()
+            view.addSubview(handle)
+        }
+    }
+
+    private func beginCornerResize(_ corner: ResizeCorner, at screenPoint: NSPoint) {
+        guard let window = view.window else { return }
+        window.animationBehavior = .none
+        cornerResize = CornerResizeSession(corner: corner, startPoint: screenPoint,
+                                          startFrame: window.frame,
+                                          startContentSize: keyboardSize,
+                                          startScale: scale)
+        (NSApp.delegate as? AppDelegate)?.noteUserActivity()
+    }
+
+    private func updateCornerResize(to screenPoint: NSPoint) {
+        guard let session = cornerResize, let window = view.window else { return }
+        let dx = screenPoint.x - session.startPoint.x
+        let dy = screenPoint.y - session.startPoint.y
+        let w0 = max(1, session.startContentSize.width)
+        let h0 = max(1, session.startContentSize.height)
+        let factor: CGFloat
+        switch session.corner {
+        case .topLeft:
+            factor = 1 + 0.5 * ((-dx / w0) + (dy / h0))
+        case .topRight:
+            factor = 1 + 0.5 * ((dx / w0) + (dy / h0))
+        case .bottomLeft:
+            factor = 1 + 0.5 * ((-dx / w0) + (-dy / h0))
+        case .bottomRight:
+            factor = 1 + 0.5 * ((dx / w0) + (-dy / h0))
+        }
+        let minScale = CGFloat(Settings.baseScale) * CGFloat(Settings.percentRange.lowerBound) / 100
+        let maxScale = CGFloat(Settings.baseScale) * CGFloat(Settings.percentRange.upperBound) / 100
+        let newScale = min(max(session.startScale * factor, minScale), maxScale)
+        guard abs(newScale - scale) >= 0.0008 else { return }
+        scale = newScale
+        let newContent = keyboardSize
+        let newFrame = resizedFrame(fromContent: session.startContentSize, toContent: newContent,
+                                    oldFrame: session.startFrame, keeping: session.corner)
+        window.setFrame(newFrame, display: true)
+        buildKeyboard()
+    }
+
+    private func endCornerResize() {
+        guard let session = cornerResize else { return }
+        cornerResize = nil
+        guard let window = view.window else { return }
+        let percent = Settings.clampPercent(Int((scale / CGFloat(Settings.baseScale) * 100).rounded()))
+        settings.sizePercent = percent
+        settingsStore.save(settings)
+        let targetScale = CGFloat(settings.scale)
+        if abs(targetScale - scale) > 0.0001 {
+            let oldContent = keyboardSize
+            let oldFrame = window.frame
+            scale = targetScale
+            let newFrame = resizedFrame(fromContent: oldContent, toContent: keyboardSize,
+                                        oldFrame: oldFrame, keeping: session.corner)
+            window.setFrame(newFrame, display: true)
+        }
+        buildKeyboard()
+        if let panel = suggestionPanel, panel.isVisible, !currentSuggestions.isEmpty {
+            showBalloon(currentSuggestions, prefixLength: balloonPrefixLength, greetings: balloonIsGreetings)
+        }
+    }
+
+    /// The frame after changing the content size, holding the corner opposite
+    /// the one being dragged still. Also keeps the whole window on screen when
+    /// it fits there.
+    private func resizedFrame(fromContent oldContent: NSSize, toContent newContent: NSSize,
+                              oldFrame: NSRect, keeping corner: ResizeCorner) -> NSRect {
+        let width = max(1, oldFrame.width + newContent.width - oldContent.width)
+        let height = max(1, oldFrame.height + newContent.height - oldContent.height)
+        let size = NSSize(width: width, height: height)
+        var origin = oldFrame.origin
+        switch corner {
+        case .topLeft:
+            origin.x = oldFrame.maxX - width
+            origin.y = oldFrame.minY
+        case .topRight:
+            origin.x = oldFrame.minX
+            origin.y = oldFrame.minY
+        case .bottomLeft:
+            origin.x = oldFrame.maxX - width
+            origin.y = oldFrame.maxY - height
+        case .bottomRight:
+            origin.x = oldFrame.minX
+            origin.y = oldFrame.maxY - height
+        }
+        var frame = NSRect(origin: origin, size: size)
+        if let visible = (view.window?.screen ?? NSScreen.main)?.visibleFrame {
+            if frame.width <= visible.width {
+                frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+            }
+            if frame.height <= visible.height {
+                frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+            }
+        }
+        return frame
     }
 
     // MARK: - The running-applications panel, as configured
@@ -1514,6 +1663,7 @@ class ViewController: NSViewController {
         super.viewDidLoad()
         view.wantsLayer = true
         view.layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
+        setupResizeHandles()
     }
 
     override func viewWillAppear() {
@@ -1647,7 +1797,9 @@ class ViewController: NSViewController {
     }
 
     private func buildKeyboard() {
-        view.subviews.forEach { $0.removeFromSuperview() }
+        // Keep the four corner resize handles: a drag in progress is owned by
+        // one of them, so removing it would cut the gesture off mid-resize.
+        view.subviews.forEach { if !($0 is CornerResizeHandle) { $0.removeFromSuperview() } }
         shiftButtons = []
         capsButtons = []
         modifierButtons = [:]
@@ -1674,6 +1826,7 @@ class ViewController: NSViewController {
             ))
             statusBar.setChineseLayout(isChineseSideLayout ? layout.id : currentChineseLayoutID)
             statusBar.onSelectChineseLayout = { [weak self] id in self?.chooseChineseLayout(id) }
+            statusBar.onOpenSettings = { (NSApp.delegate as? AppDelegate)?.openSettings() }
             view.addSubview(statusBar)
         }
 
@@ -1806,6 +1959,9 @@ class ViewController: NSViewController {
                 view.addSubview(btn)
             }
         }
+        layoutResizeHandles(size: size)
+        bringResizeHandlesToFront()
+        updateCompactLanguageSwitchFace()
     }
 
     // MARK: - Context menu
@@ -2759,6 +2915,8 @@ class ViewController: NSViewController {
         guard let keyboard = view.window else { return }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved),
                                                name: NSWindow.didMoveNotification, object: keyboard)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved),
+                                               name: NSWindow.didResizeNotification, object: keyboard)
     }
 
     @objc private func keyboardMoved() {
@@ -2852,6 +3010,33 @@ class ViewController: NSViewController {
         }
     }
 
+    /// On the compact Chinese/English layouts the LangSwitch key reads 中英.
+    /// Colour the side in use blue — 中 while typing Chinese, 英 on the 26-key
+    /// English side — and leave the other character white.
+    private func updateCompactLanguageSwitchFace() {
+        guard isNineKeyLayout || isPinyin26Layout || isPageLayout || isQwertyPairLayout else { return }
+        let chinese = !isQwertyPairLayout
+        for button in langSwitchButtons {
+            guard let label = button.glyphLabel else { continue }
+            let text = label.stringValue
+            let ns = text as NSString
+            let cnRange = ns.range(of: "中")
+            let enRange = ns.range(of: "英")
+            guard cnRange.location != NSNotFound || enRange.location != NSNotFound else { continue }
+            let attr = NSMutableAttributedString(string: text)
+            let font = label.font ?? NSFont.systemFont(ofSize: keyFontSizePrimary * 0.6, weight: .thin)
+            let all = NSRange(location: 0, length: ns.length)
+            attr.addAttribute(.font, value: font, range: all)
+            attr.addAttribute(.foregroundColor, value: NSColor(white: 1.0, alpha: 0.9), range: all)
+            let active = chinese ? cnRange : enRange
+            if active.location != NSNotFound {
+                attr.addAttribute(.foregroundColor, value: NSColor.systemBlue, range: active)
+            }
+            label.attributedStringValue = attr
+            label.alignment = .center
+        }
+    }
+
     /// Draw a flag image as a rounded card with a subtle border.
     private static func roundedCard(_ base: NSImage, size: NSSize, cornerRadius: CGFloat) -> NSImage {
         let image = NSImage(size: size)
@@ -2873,6 +3058,7 @@ class ViewController: NSViewController {
     /// character-key labels.
     private func refreshForCurrentLayout() {
         updateLangFlag()
+        updateCompactLanguageSwitchFace()
         relabelForCurrentLayout()
         textTracker.reset()
         // The Chinese pinyin layouts switch the system input source itself,

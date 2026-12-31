@@ -36,24 +36,174 @@ final class DirectTouchRecognizer: NSGestureRecognizer {
         delaysPrimaryMouseButtonEvents = false
     }
 
+    /// A finger anywhere on our windows is use too: it wakes the keyboard
+    /// from its idle/video fade even though the pointer has not moved.
+    private func noteActivity() {
+        (NSApp.delegate as? AppDelegate)?.noteUserActivity()
+    }
+
     override func touchesBegan(with event: NSEvent) {
+        noteActivity()
         onTouches?(event)
         if state == .possible { state = .began }
     }
 
     override func touchesMoved(with event: NSEvent) {
+        noteActivity()
         onTouches?(event)
     }
 
     override func touchesEnded(with event: NSEvent) {
+        noteActivity()
         onTouches?(event)
         let still = event.touches(matching: [.began, .moved, .stationary], in: nil)
         if still.isEmpty { state = .ended }
     }
 
     override func touchesCancelled(with event: NSEvent) {
+        noteActivity()
         onTouches?(event)
         state = .cancelled
+    }
+}
+
+/// The four corners of the keyboard window that resize it when dragged.
+enum ResizeCorner: CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+
+    /// Keeps the handle at its corner while the window resizes.
+    var autoresizingMask: NSView.AutoresizingMask {
+        switch self {
+        case .topLeft:     return [.maxXMargin, .minYMargin]
+        case .topRight:    return [.minXMargin, .minYMargin]
+        case .bottomLeft:  return [.maxXMargin, .maxYMargin]
+        case .bottomRight: return [.minXMargin, .maxYMargin]
+        }
+    }
+
+    func frame(in size: NSSize, side: CGFloat) -> NSRect {
+        let s = min(side, min(size.width, size.height) / 2)
+        switch self {
+        case .topLeft:
+            return NSRect(x: 0, y: size.height - s, width: s, height: s)
+        case .topRight:
+            return NSRect(x: size.width - s, y: size.height - s, width: s, height: s)
+        case .bottomLeft:
+            return NSRect(x: 0, y: 0, width: s, height: s)
+        case .bottomRight:
+            return NSRect(x: size.width - s, y: 0, width: s, height: s)
+        }
+    }
+}
+
+/// A transparent drag target over one corner of the keyboard. It is kept
+/// above the bars and keys by the view controller, but lets buttons under it
+/// keep their own clicks and taps: dragging resizes, a tap on a button still
+/// presses that button. It survives `buildKeyboard()` so a live resize never
+/// tears down the gesture that is driving it.
+final class CornerResizeHandle: NSView {
+    let corner: ResizeCorner
+    var onBegin: ((ResizeCorner, NSPoint) -> Void)?
+    var onMove: ((NSPoint) -> Void)?
+    var onEnd: (() -> Void)?
+
+    private let dragThreshold: CGFloat = 4
+    private var mouseActive = false
+    private var mouseDragging = false
+    private var mouseStart = NSPoint.zero
+
+    private var touchActive = false
+    private var touchDragging = false
+    private var trackedTouch: Any?
+    private var touchStart = NSPoint.zero
+
+    init(corner: ResizeCorner) {
+        self.corner = corner
+        super.init(frame: .zero)
+        let recognizer = DirectTouchRecognizer(target: nil, action: nil)
+        recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
+        addGestureRecognizer(recognizer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Let a control underneath keep a tap or click; everything else (the
+    /// bar backgrounds, the padding) belongs to the resize gesture.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview else { return nil }
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        for sibling in superview.subviews where sibling !== self && !(sibling is CornerResizeHandle) {
+            guard !sibling.isHidden, sibling.alphaValue > 0.01 else { continue }
+            if let hit = sibling.hitTest(point), hit is NSControl { return nil }
+        }
+        return self
+    }
+
+    // MARK: Mouse
+
+    override func mouseDown(with event: NSEvent) {
+        (NSApp.delegate as? AppDelegate)?.noteUserActivity()
+        mouseActive = true
+        mouseDragging = false
+        mouseStart = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard mouseActive else { return }
+        let now = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        if !mouseDragging, hypot(now.x - mouseStart.x, now.y - mouseStart.y) >= dragThreshold {
+            mouseDragging = true
+            onBegin?(corner, mouseStart)
+        }
+        if mouseDragging { onMove?(now) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard mouseActive else { return }
+        if mouseDragging {
+            onMove?(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
+            onEnd?()
+        }
+        mouseActive = false
+        mouseDragging = false
+    }
+
+    // MARK: Direct touch
+
+    private func isTracked(_ touch: NSTouch) -> Bool {
+        guard let tracked = trackedTouch else { return false }
+        return (tracked as AnyObject).isEqual(touch.identity as AnyObject)
+    }
+
+    private func handleTouch(_ event: NSEvent) {
+        let ended = event.touches(matching: .ended, in: nil).union(event.touches(matching: .cancelled, in: nil))
+        if touchActive {
+            if let touch = event.touches(matching: [.moved, .stationary], in: nil).first(where: isTracked) {
+                let now = touchScreenPoint(touch, in: self)
+                if !touchDragging, hypot(now.x - touchStart.x, now.y - touchStart.y) >= dragThreshold {
+                    touchDragging = true
+                    onBegin?(corner, touchStart)
+                }
+                if touchDragging { onMove?(now) }
+            }
+            if !ended.isEmpty {
+                if touchDragging { onEnd?() }
+                touchActive = false
+                touchDragging = false
+                trackedTouch = nil
+            }
+            return
+        }
+        if let touch = event.touches(matching: .began, in: nil).first {
+            touchActive = true
+            touchDragging = false
+            trackedTouch = touch.identity
+            touchStart = touchScreenPoint(touch, in: self)
+        }
     }
 }
 
