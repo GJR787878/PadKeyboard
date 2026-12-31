@@ -1837,6 +1837,10 @@ class ViewController: NSViewController {
         }
     }
     private var shiftButtons: [KeyButton] = []
+    /// Uptime of the last single Shift tap, for the quick double-tap that
+    /// switches Caps Lock on (and off again).
+    private var lastShiftTapTime: TimeInterval = 0
+    private static let doubleTapShiftInterval: TimeInterval = 0.38
 
     // MARK: - Modifier state (Ctrl / Alt / Cmd — sticky, one-shot like Shift)
 
@@ -1889,6 +1893,9 @@ class ViewController: NSViewController {
     }
     private var modifierButtons: [String: [KeyButton]] = [:]
     private var langSwitchButtons: [KeyButton] = []
+    /// The 九宫格 top-left 1/@# key. While a word is being composed it turns
+    /// into the 分词 key; idle, it is the @# 符号页 key again.
+    private var nineKeySegmentButton: KeyButton?
 
     /// Keys whose label follows the active layout, paired with their keycode.
     private var characterButtons: [(button: KeyButton, keyCode: CGKeyCode)] = []
@@ -2135,6 +2142,7 @@ class ViewController: NSViewController {
         fnLabelButtons = []
         activeModifiers = []
         langSwitchButtons = []
+        nineKeySegmentButton = nil
         characterButtons = []
         actionsByID = [:]
         areaPanelView = nil
@@ -2286,6 +2294,10 @@ class ViewController: NSViewController {
                 if key.id == "LangSwitch" {
                     langSwitchButtons.append(btn)
                 }
+                if drawLayout.id == KeyboardLayout.nineKeyID,
+                   key.id == Command.symbolPage.rawValue, key.title == "@#" {
+                    nineKeySegmentButton = btn
+                }
                 btn.phrases = key.phrases
 
                 if key.fixed {
@@ -2324,6 +2336,7 @@ class ViewController: NSViewController {
         layoutResizeHandles(size: size)
         if activeAreaPanel != nil { installAreaPanel() }
         updateCompactLanguageSwitchFace()
+        updateNineKeySegmentFace()
     }
 
     /// Type a symbol picked from the scrollable left-hand column. On the
@@ -2476,10 +2489,18 @@ class ViewController: NSViewController {
             assertionFailure("Key button missing identifier — fix buildKeyboard()")
             return
         }
+        if key != "Shift" { lastShiftTapTime = 0 }
         if let button = sender as? KeyButton { flipFace(button) }
 
         // The 九宫格 and 26-key pinyin layouts type Chinese themselves: key
         // sequences build pinyin and the candidate balloon picks the word.
+        // While composing, the top-left 1/@# key is the 分词 divider (the
+        // bottom-left 符号 key keeps opening the symbol page).
+        if isNineKeyLayout, sender === nineKeySegmentButton, nineKeySession.isComposing {
+            _ = nineKeySession.handle(.segment)
+            refreshNineKeyCandidates()
+            return
+        }
         if isNineKeyLayout, handleNineKey(key) { return }
         if isPinyin26Layout, handlePinyinKey(key) { return }
 
@@ -2585,7 +2606,17 @@ class ViewController: NSViewController {
     /// (`literalChar`), whose text may be a command's name.
     private func performCommand(_ key: String, sender: NSButton) -> Bool {
         if key == "Shift" {
-            isShifted = sender.state == .on
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastShiftTapTime <= Self.doubleTapShiftInterval {
+                // Quick double tap: toggle Caps Lock, drop the one-shot Shift.
+                lastShiftTapTime = 0
+                sender.state = .off
+                isShifted = false
+                toggleCapsLock()
+            } else {
+                lastShiftTapTime = now
+                isShifted = sender.state == .on
+            }
             return true
         }
 
@@ -2829,6 +2860,7 @@ class ViewController: NSViewController {
 
     /// Reset the one-shot Shift / modifier state (used by keys that return early).
     private func clearOneShotModifiers() {
+        lastShiftTapTime = 0
         if isShifted { isShifted = false }
         if !activeModifiers.isEmpty { activeModifiers.removeAll(); updateModifierHighlights() }
     }
@@ -3058,6 +3090,7 @@ class ViewController: NSViewController {
     }
 
     private func refreshNineKeyCandidates() {
+        updateNineKeySegmentFace()
         let offer = nineKeySession.offer()
         let caption = settings.t9ShowsPinyin ? offer.pinyin : ""
         guard !offer.candidates.isEmpty || !caption.isEmpty else {
@@ -3082,6 +3115,7 @@ class ViewController: NSViewController {
         nineKeySession.pick(candidate)
         t9CandidateMode = false
         hideSuggestions()
+        updateNineKeySegmentFace()
     }
 
     /// Handles a key of the 26-key pinyin layout. Returns true when consumed;
@@ -3150,6 +3184,7 @@ class ViewController: NSViewController {
         t9CandidateMode = false
         pinyinCandidateMode = false
         hideSuggestions()
+        updateNineKeySegmentFace()
     }
 
     private func refreshSuggestions() {
@@ -3328,6 +3363,7 @@ class ViewController: NSViewController {
     /// in another app (global) or on the keyboard's own bars/background (local).
     private func installClickDismissMonitors() {
         let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.lastShiftTapTime = 0
             self?.hideSuggestions()
             // The cursor has moved somewhere else: what is typed next is a new
             // word, not the rest of this one. Dropped unsaved, as navigation is
@@ -3369,6 +3405,7 @@ class ViewController: NSViewController {
         appActivation = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
+            self?.lastShiftTapTime = 0
             self?.textTracker.reset()
             self?.autoSpacePending = false
         }
@@ -3517,6 +3554,24 @@ class ViewController: NSViewController {
                 button.installGlyph(label, restAlpha: Self.dimAlpha)
             }
         }
+    }
+
+    /// The 九宫格's top-left key doubles as 分词 once input has started.
+    /// A divider matters because 九宫格 digits alone cannot tell xian from
+    /// xi'an; the label goes back to @# as soon as nothing is composed.
+    private func updateNineKeySegmentFace() {
+        guard drawLayout.id == KeyboardLayout.nineKeyID,
+              let button = nineKeySegmentButton, let label = button.glyphLabel else { return }
+        let composing = nineKeySession.isComposing
+        let text = composing ? "分词" : "@#"
+        guard label.stringValue != text else { return }
+        label.stringValue = text
+        let size = keyFontSizePrimary * (composing ? 0.66 : 0.72) * 1.1
+        let weight: NSFont.Weight = composing ? .regular : .thin
+        label.font = NSFont.systemFont(ofSize: size, weight: weight)
+        label.textColor = AppConfig.Colors.keyText
+        label.alignment = .center
+        button.setRestAlpha(Self.restAlpha(forText: text, keyCode: nil))
     }
 
     /// On the compact Chinese/English layouts the LangSwitch key reads 中英.

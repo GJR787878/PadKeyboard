@@ -20,6 +20,9 @@ public enum T9Key: Equatable {
     case backspace
     /// Drop what is being composed without committing.
     case clear
+    /// Put a 分词 divider at the end of what is typed: the next syllable must
+    /// start after it (94'26 reads xi'an, not xian).
+    case segment
     /// Commit, then let the key through (Return).
     case commitAndPass
     /// Commit, then type a literal — the punctuation keys.
@@ -85,6 +88,9 @@ public final class T9Session {
     }
 
     public private(set) var digits = ""
+    /// Digit offsets where the user pressed 分词. Each marks a syllable
+    /// boundary that candidate readings must respect.
+    public private(set) var breaks: [Int] = []
     public var lexicon = T9UserLexicon()
 
     /// Read on every use: the settings as they are now.
@@ -122,7 +128,8 @@ public final class T9Session {
         // ahead of real words (ni hao → 你哈哦, hao de → 哈哦呃呃). Dropping
         // that synthetic sentence keeps 你好 / 好的 / 没问题 first.
         out.append(contentsOf: engine.candidates(for: digits, limit: o.candidateLimit,
-                                                 fuzzy: o.fuzzy, boost: boost))
+                                                 fuzzy: o.fuzzy, boost: boost,
+                                                 breaks: breaks))
 
         dictionarySpelling = [:]
         if o.traditional {
@@ -139,7 +146,7 @@ public final class T9Session {
         var seen = Set<String>()
         let unique = out.filter { seen.insert($0.text).inserted }
         return T9Offer(candidates: Array(unique.prefix(o.candidateLimit)),
-                       pinyin: engine.pinyin(forDigits: digits) ?? "",
+                       pinyin: engine.pinyin(forDigits: digits, breaks: breaks) ?? "",
                        digits: digits)
     }
 
@@ -155,12 +162,23 @@ public final class T9Session {
             guard !digits.isEmpty else { return .nothingToCommit }
             commitFirst()
             return .handled
+        case .segment:
+            guard !digits.isEmpty else { return .passThrough }
+            if breaks.last != digits.count { breaks.append(digits.count) }
+            return .handled
         case .backspace:
             guard !digits.isEmpty else { return .nothingToCommit }
-            digits.removeLast()
+            // A divider sitting right behind the last digit is taken back
+            // first; only the next backspace takes the digit itself.
+            if breaks.last == digits.count {
+                breaks.removeLast()
+            } else {
+                digits.removeLast()
+                breaks.removeAll { $0 > digits.count }
+            }
             return .handled
         case .clear:
-            digits = ""
+            resetComposition()
             return .handled
         case .commitAndPass:
             guard !digits.isEmpty else { return .nothingToCommit }
@@ -188,7 +206,7 @@ public final class T9Session {
     /// Commit the first candidate, if there is one.
     private func commitFirst() {
         guard let first = offer().candidates.first else {
-            digits = ""
+            resetComposition()
             return
         }
         pick(first)
@@ -197,6 +215,11 @@ public final class T9Session {
     /// Send `text` and start over.
     private func insert(_ text: String) {
         sink.sendText(text)
+        resetComposition()
+    }
+
+    private func resetComposition() {
         digits = ""
+        breaks = []
     }
 }

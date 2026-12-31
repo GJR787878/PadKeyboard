@@ -21,6 +21,13 @@ final class T9SessionTests: XCTestCase {
         "96\t我\t95000\two",
         "96636\t我们\t80000\two men",
         "9426\t先\t30000\txian",
+        "9426\t西安\t25000\txi an",
+        "94\t西\t40000\txi",
+        "26\t安\t40000\tan",
+        "326\t反\t40000\tfan",
+        "426\t感\t40000\tgan",
+        "326426\t方案\t74533\tfang an",
+        "326426\t反感\t63238\tfan gan",
         "9246\t在哦\t20000\tzai o",
         "546\t进\t60000\tjin",
         "54649443\t经济\t85000\tjing ji",
@@ -217,6 +224,83 @@ final class T9SessionTests: XCTestCase {
         // 96 is 我 (wo); with z/zh confused it also reads as 中 (zhong).
         let texts = session.offer().candidates.map(\.text)
         XCTAssertTrue(texts.contains("我"))
+    }
+
+    // MARK: - 分词键
+
+    func testSegmentDividerSplitsSyllablesAndFiltersCandidates() {
+        let (session, _) = makeSession()
+        // Idle 分词 does not belong to the session: the key falls through to its
+        // normal 符号页 action.
+        XCTAssertEqual(session.handle(.segment), .passThrough)
+
+        for d in "9426" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.offer().candidates.first?.text, "先")
+        session.handle(.clear)
+
+        for d in "94" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.handle(.segment), .handled)
+        XCTAssertEqual(session.breaks, [2])
+        XCTAssertTrue(session.isComposing)
+        XCTAssertEqual(session.offer().pinyin, "xi'")
+
+        for d in "26" { session.handle(.digit(d)) }
+        let offer = session.offer()
+        XCTAssertEqual(offer.digits, "9426")
+        XCTAssertEqual(offer.pinyin, "xi'an")
+        XCTAssertEqual(offer.candidates.first?.text, "西安")
+        XCTAssertFalse(offer.candidates.map(\.text).contains("先"))
+    }
+
+    func testSegmentDividerCanSplitLongerPinyin() {
+        let (session, _) = makeSession()
+        for d in "326" { session.handle(.digit(d)) }
+        session.handle(.segment)
+        for d in "426" { session.handle(.digit(d)) }
+        let offer = session.offer()
+        XCTAssertEqual(offer.pinyin, "fan'gan")
+        XCTAssertEqual(offer.candidates.first?.text, "反感")
+        XCTAssertFalse(offer.candidates.map(\.text).contains("方案"))
+    }
+
+    func testSegmentDividerIsIdempotentAndBackspaceTakesItBack() {
+        let (session, _) = makeSession()
+        for d in "94" { session.handle(.digit(d)) }
+        session.handle(.segment)
+        session.handle(.segment)
+        XCTAssertEqual(session.breaks, [2])
+        XCTAssertEqual(session.offer().pinyin, "xi'")
+
+        // Backspace takes the divider back before taking the digit.
+        XCTAssertEqual(session.handle(.backspace), .handled)
+        XCTAssertEqual(session.digits, "94")
+        XCTAssertTrue(session.breaks.isEmpty)
+        XCTAssertEqual(session.offer().pinyin, "xi")
+
+        session.handle(.segment)
+        session.handle(.digit("2"))
+        XCTAssertEqual(session.digits, "942")
+        XCTAssertEqual(session.breaks, [2])
+        // Removing the digit leaves the divider at the new end of the run.
+        XCTAssertEqual(session.handle(.backspace), .handled)
+        XCTAssertEqual(session.digits, "94")
+        XCTAssertEqual(session.breaks, [2])
+        // The next backspace removes the divider itself.
+        XCTAssertEqual(session.handle(.backspace), .handled)
+        XCTAssertEqual(session.digits, "94")
+        XCTAssertTrue(session.breaks.isEmpty)
+    }
+
+    func testCommitClearsSegmentDividers() {
+        let (session, sink) = makeSession()
+        for d in "94" { session.handle(.digit(d)) }
+        session.handle(.segment)
+        for d in "26" { session.handle(.digit(d)) }
+        XCTAssertEqual(session.handle(.space), .handled)
+        XCTAssertEqual(sink.text, "西安")
+        XCTAssertFalse(session.isComposing)
+        XCTAssertTrue(session.breaks.isEmpty)
+        XCTAssertEqual(session.offer(), .none)
     }
 
     // MARK: - Candidate count

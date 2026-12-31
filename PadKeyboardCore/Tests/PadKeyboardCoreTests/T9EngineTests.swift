@@ -320,6 +320,38 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(e.sentences(forPinyin: "nihao").first?.text, "你好")
     }
 
+    // MARK: - 显式分词（分词键）
+
+    func testExplicitBreaksForceSyllableBoundaries() {
+        let e = T9Engine(dictionary: [
+            "94\t西\t40000\txi",
+            "26\t安\t40000\tan",
+            "9426\t先\t30000\txian",
+            "9426\t西安\t25000\txi an",
+            "326\t反\t40000\tfan",
+            "426\t感\t40000\tgan",
+            "326426\t方案\t74533\tfang an",
+            "326426\t反感\t63238\tfan gan",
+        ].joined(separator: "\n"))
+
+        // No divider: the whole-word reading wins and 先 is first.
+        XCTAssertEqual(e.pinyin(forDigits: "9426"), "xian")
+        XCTAssertEqual(e.candidates(for: "9426").first?.text, "先")
+
+        // Divider after 94: only readings whose syllables break there remain.
+        XCTAssertEqual(e.pinyin(forDigits: "9426", breaks: [2]), "xi'an")
+        XCTAssertEqual(e.candidates(for: "9426", breaks: [2]).map(\.text), ["西安"])
+        XCTAssertEqual(e.pinyin(forDigits: "94", breaks: [2]), "xi'")
+        XCTAssertTrue(e.candidates(for: "94", breaks: [2]).map(\.text).contains("西安"))
+        XCTAssertFalse(e.candidates(for: "94", breaks: [2]).map(\.text).contains("先"))
+        XCTAssertTrue(e.candidates(for: "9426", breaks: [3]).isEmpty)
+
+        // 326'426: fan + gan (反感) instead of fang + an (方案).
+        XCTAssertEqual(e.pinyin(forDigits: "326426", breaks: [3]), "fan'gan")
+        XCTAssertEqual(e.candidates(for: "326426", breaks: [3]).map(\.text), ["反感"])
+        XCTAssertEqual(e.candidates(for: "326426").first?.text, "方案")
+    }
+
     func testPinyin26LayoutIsBuiltInAndUsable() {
         let layout = KeyboardLayout.pinyin26
         XCTAssertEqual(layout.id, KeyboardLayout.pinyin26ID)

@@ -187,8 +187,34 @@ public final class T9Engine {
     /// digits are not a dictionary word — the best reading cut out of the
     /// syllable table. Always non-nil for a non-empty run of 2…9 digits, so
     /// the candidate strip can show what is being typed even for a typo.
-    public func pinyin(forDigits digits: String) -> String? {
+    ///
+    /// `breaks` are the digit offsets where the user pressed 分词 (the
+    /// apostrophe-like divider of 九宫格 pinyin): each one forces a syllable
+    /// boundary there, so `94'26` reads `xi'an` rather than `xian`. A break at
+    /// the end of the run is kept as a trailing divider, because it still
+    /// constrains where the next syllable may begin.
+    public func pinyin(forDigits digits: String, breaks: [Int] = []) -> String? {
         guard !digits.isEmpty, digits.allSatisfy({ $0 >= "2" && $0 <= "9" }) else { return nil }
+        let cuts = Set(breaks.filter { $0 > 0 && $0 <= digits.count }).sorted()
+        guard !cuts.isEmpty else { return pinyinUnbroken(forDigits: digits) }
+        let chars = Array(digits)
+        var parts: [String] = []
+        var start = 0
+        for cut in cuts where cut < digits.count {
+            let chunk = String(chars[start..<cut])
+            if !chunk.isEmpty { parts.append(pinyinUnbroken(forDigits: chunk) ?? chunk) }
+            start = cut
+        }
+        if start < digits.count {
+            let chunk = String(chars[start...])
+            parts.append(pinyinUnbroken(forDigits: chunk) ?? chunk)
+        }
+        var text = parts.joined(separator: "'")
+        if cuts.last == digits.count { text += "'" }
+        return text
+    }
+
+    private func pinyinUnbroken(forDigits digits: String) -> String? {
         if let whole = byDigits[digits]?.first?.pinyin, !whole.isEmpty { return whole }
         let chars = Array(digits)
         let n = chars.count
@@ -292,17 +318,28 @@ public final class T9Engine {
     ///     answered for each spelling it could stand for.
     ///   - boost: extra score for words the user has picked before
     ///     (`T9UserLexicon`); keyed by word.
+    /// - Parameters:
+    ///   - breaks: digit offsets where the user pressed 分词. Every break must
+    ///     fall on a syllable boundary of the candidate's pinyin; a candidate
+    ///     whose reading ignores the break is left out. Empty means automatic
+    ///     segmentation, as before.
     public func candidates(for digits: String,
                            limit: Int = 12,
                            fuzzy: T9FuzzyPinyin = .none,
-                           boost: [String: Int] = [:]) -> [T9Candidate] {
+                           boost: [String: Int] = [:],
+                           breaks: [Int] = []) -> [T9Candidate] {
         guard !digits.isEmpty, digits.allSatisfy({ $0 >= "2" && $0 <= "9" }) else { return [] }
+        let wantedBreaks = Set(breaks.filter { $0 > 0 && $0 <= digits.count }).sorted()
         let queries = Self.spellings(of: digits, fuzzy: fuzzy)
         // A fuzzy variant is a guess: it never outranks a real reading.
         var found: [T9Candidate] = []
         for (index, query) in queries.enumerated() {
+            // Fuzzy spellings can change the digit count (zh → z); a break
+            // position only means something on a query of the typed length.
+            if !wantedBreaks.isEmpty, query.count != digits.count { continue }
             let penalty = index == 0 ? 0 : Self.fuzzyPenalty
-            found.append(contentsOf: ranked(query, limit: limit, penalty: penalty, boost: boost))
+            found.append(contentsOf: ranked(query, limit: limit, penalty: penalty, boost: boost,
+                                            breaks: wantedBreaks))
         }
         return Self.dedupe(found, limit: limit)
     }
@@ -319,11 +356,13 @@ public final class T9Engine {
     /// keeps the best few; the second opens those and nothing else.
     private func ranked(_ digits: String, limit: Int, penalty: Int, boost: [String: Int],
                         keyExpansion: Int = T9Engine.keyExpansionLimit,
-                        perKeyEntries: Int = T9Engine.perKeyLimit) -> [T9Candidate] {
+                        perKeyEntries: Int = T9Engine.perKeyLimit,
+                        breaks: [Int] = []) -> [T9Candidate] {
         var i = lowerBound(digits)
         guard i < keys.count, keys[i].hasPrefix(digits) else { return [] }
         let typed = digits.count
-        let width = keyExpansion
+        let width = breaks.isEmpty ? keyExpansion : max(keyExpansion, 128)
+        let entriesPerKey = breaks.isEmpty ? perKeyEntries : max(perKeyEntries, 96)
 
         // The best keys seen so far, worst first, so the worst is the one to
         // replace. Most keys never reach it: their ceiling is below the worst.
@@ -347,7 +386,8 @@ public final class T9Engine {
         var found: [T9Candidate] = []
         for (_, key) in best {
             let keyLength = key.count
-            for entry in (byDigits[key] ?? []).prefix(perKeyEntries) {
+            for entry in (byDigits[key] ?? []).prefix(entriesPerKey) {
+                if !breaks.isEmpty, !Self.matchesBreaks(entry.pinyin, breaks: breaks) { continue }
                 found.append(T9Candidate(
                     text: entry.text, digits: key,
                     weight: Self.score(entry.weight, keyLength: keyLength, typed: typed)
@@ -361,6 +401,21 @@ public final class T9Engine {
             return $0.text < $1.text
         }
         return Array(found.prefix(limit))
+    }
+
+    /// Whether every break lands on a syllable boundary of `pinyin`.
+    /// The dictionary writes syllables space-separated (`xi an`), so the
+    /// cumulative letter counts are exactly the allowed divider positions.
+    private static func matchesBreaks(_ pinyin: String, breaks: [Int]) -> Bool {
+        let syllables = pinyin.lowercased().split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard !syllables.isEmpty else { return false }
+        var boundaries = Set<Int>()
+        var total = 0
+        for syllable in syllables {
+            total += syllable.count
+            boundaries.insert(total)
+        }
+        return breaks.allSatisfy { boundaries.contains($0) }
     }
 
     private static func dedupe(_ candidates: [T9Candidate], limit: Int) -> [T9Candidate] {
