@@ -140,8 +140,8 @@ extension KeyboardLayout {
 
     /// The 123 page, laid out like the numeric keyboard of 墨迹输入法: a narrow
     /// column of scrollable symbols on the left, the digits 1–9 in a 3×3 grid,
-    /// and ⌫ / 空格 / 😊 down the right side with 换行 in the bottom-right
-    /// corner. The bottom row: 符号 | 返回 | 0 | . | 换行.
+    /// and ⌫ / 空格 down the right side, with one tall 换行 filling the last
+    /// two right-hand cells. The bottom row: 符号 | 返回 | 0 | . | (换行).
     ///
     /// The side columns are 1.82 and the digit columns 2.12 key widths:
     /// 1.82×2 + 2.12×3 = 10 — the width the 符号 page and the 九宫格 fill, so
@@ -161,12 +161,13 @@ extension KeyboardLayout {
             [KeySpec(.spacer, width: side), digit("4"), digit("5"), digit("6"),
              KeySpec(.key(.space), label: "空格", width: side, fontScale: 0.62)],
             [KeySpec(.spacer, width: side), digit("7"), digit("8"), digit("9"),
-             KeySpec(.command(.emoji), label: "\u{1F60A}", width: side, fontScale: 0.85)],
+             KeySpec(.key(.returnKey), label: "换行", width: side, fontScale: 0.72,
+                     rowSpan: 2)],
             [KeySpec(.command(.symbolPage), label: "符号", width: side, fontScale: 0.62),
              KeySpec(.command(.returnFromPage), label: "返回", width: digitWidth, fontScale: 0.66),
              digit("0"),
              KeySpec(.literal("."), label: ".", width: digitWidth, fontScale: 1.0),
-             KeySpec(.key(.returnKey), label: "换行", width: side, fontScale: 0.62)],
+             KeySpec(.spacer, width: side)],
         ], geometry: compactGeometry)
     }()
 

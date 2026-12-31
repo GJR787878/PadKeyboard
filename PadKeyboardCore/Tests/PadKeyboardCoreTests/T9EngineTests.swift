@@ -255,10 +255,10 @@ final class T9EngineTests: XCTestCase {
     }
 
     /// The 123 page follows the numeric pad of 墨迹输入法: a scrollable symbol
-    /// column on the left, 1–9 across the middle three columns, ⌫ / 空格 / 😊
-    /// on the right with 换行 in the bottom-right corner, and
-    /// 符号 | 返回 | 0 | . | 换行 along the bottom. Same four-row width as the
-    /// rest of the compact keyboard.
+    /// column on the left, 1–9 across the middle three columns, ⌫ / 空格 on the
+    /// right and one tall 换行 filling the last two right-hand rows, with
+    /// 符号 | 返回 | 0 | . along the bottom. Same four-row width as the rest
+    /// of the compact keyboard.
     func testNumberPageIsADigitPadAndTheSymbolsLiveOnTheSymbolPage() {
         let number = KeyboardLayout.numberPage
         XCTAssertEqual(number.rows.count, 4)
@@ -268,8 +268,13 @@ final class T9EngineTests: XCTestCase {
         let ids = number.rows.map { $0.map(\.action.legacyID) }
         XCTAssertEqual(ids[0], ["__spacer__", "1", "2", "3", "Backspace"])
         XCTAssertEqual(ids[1], ["__spacer__", "4", "5", "6", "Space"])
-        XCTAssertEqual(ids[2], ["__spacer__", "7", "8", "9", "Emoji"])
-        XCTAssertEqual(ids[3], ["SymbolPage", "ReturnFromPage", "0", ".", "Return"])
+        XCTAssertEqual(ids[2], ["__spacer__", "7", "8", "9", "Return"])
+        XCTAssertEqual(ids[3], ["SymbolPage", "ReturnFromPage", "0", ".", "__spacer__"])
+        // The single 换行 spans the two right-hand cells the old 😊 and its
+        // bottom-row 换行 occupied.
+        XCTAssertEqual(number.rows[2][4].rowSpan, 2)
+        XCTAssertEqual(number.rows[2][4].label, "换行")
+        XCTAssertEqual(number.rows[2][4].action, .key(.returnKey))
 
         // The left column is left empty for the app's scrollable symbol
         // strip, which carries ten-plus symbols.

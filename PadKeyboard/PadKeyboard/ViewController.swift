@@ -2665,7 +2665,7 @@ class ViewController: NSViewController {
 
         // 重输：清空还没上屏的拼音与候选栏（九宫格上由 handleNineKey 先接走）。
         if key == Command.clearComposing.rawValue { resetComposingInput(); return true }
-        // 123 页的 😊：在候选条位置弹一排 emoji，点一下直接上屏。
+        // 自定义布局里的 😊 键：打开表情面板，点一下直接上屏。
         if key == Command.emoji.rawValue { openAreaPanel(.emoji); return true }
 
         if key == "HideKeyboard" {
