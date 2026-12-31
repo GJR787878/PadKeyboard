@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import PadKeyboardCore
 
 enum KeyboardAreaPanelKind {
     case keyboard

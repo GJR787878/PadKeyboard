@@ -250,7 +250,7 @@ final class CustomStatusBar: NSView {
 
     // MARK: Drag / tap handling for the whole bar
 
-    private var pressedControl: NSControl?
+    private var pressedControl: NSButton?
     private var mouseIsDown = false
     private var mouseDidDrag = false
     private var dragStartScreen: NSPoint = .zero
@@ -261,7 +261,7 @@ final class CustomStatusBar: NSView {
     private var touchDidDrag = false
     private var touchStartScreen: NSPoint = .zero
     private var touchStartOrigin: NSPoint = .zero
-    private var touchPressedControl: NSControl?
+    private var touchPressedControl: NSButton?
 
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -276,10 +276,10 @@ final class CustomStatusBar: NSView {
         return bounds.contains(local) ? self : nil
     }
 
-    private func control(at point: NSPoint) -> NSControl? {
+    private func control(at point: NSPoint) -> NSButton? {
         guard bounds.contains(point) else { return nil }
         for sibling in subviews.reversed() where !sibling.isHidden && sibling.alphaValue > 0.01 {
-            if let hit = sibling.hitTest(point), let control = hit as? NSControl, control.isEnabled {
+            if let hit = sibling.hitTest(point), let control = hit as? NSButton, control.isEnabled {
                 return control
             }
         }
