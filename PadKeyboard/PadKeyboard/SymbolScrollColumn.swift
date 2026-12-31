@@ -60,6 +60,11 @@ final class SymbolScrollColumn: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -268,7 +273,6 @@ final class SymbolScrollColumn: NSView {
     }
 
     private func finishTouch(cancelled: Bool) {
-        let local = touchPoint
         let wasDrag = touchDidDrag
         let chosen = pressedIndex
         trackedTouch = nil
