@@ -651,6 +651,16 @@ final class KeyButton: NSButton {
 
 // MARK: - ViewController
 
+/// A non-interactive subview that only reports effective-appearance changes upward.
+final class AppearanceTrackerView: NSView {
+    var onChange: (() -> Void)?
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onChange?()
+    }
+}
+
 class ViewController: NSViewController {
 
     // MARK: - Key definition
@@ -784,6 +794,8 @@ class ViewController: NSViewController {
     private var cornerResize: CornerResizeSession?
     private var resizeHandles: [CornerResizeHandle] = []
     private var resizeHaloPanels: [ResizeHaloPanel] = []
+    /// Tiny hidden subview used only to observe effective-appearance changes.
+    private var appearanceTracker: AppearanceTrackerView?
 
     /// Create one transparent borderless panel per corner, attached behind the
     /// keyboard as a child window. The keyboard window stays above it, so the
@@ -1164,12 +1176,12 @@ class ViewController: NSViewController {
         }
     }
 
-    /// 跟随系统: AppKit calls this when the effective appearance changes.
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
+    /// 跟随系统: the tracking subview reports when the effective appearance
+    /// changes (system light/dark switch or appearance override changes).
+    fileprivate func systemAppearanceDidChange() {
         guard windowConfigured, themePreference == .system, !isApplyingTheme else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.themePreference == .system else { return }
+            guard let self, self.themePreference == .system, !self.isApplyingTheme else { return }
             self.isApplyingTheme = true
             self.applyResolvedTheme(rebuild: true)
             self.isApplyingTheme = false
@@ -1803,6 +1815,10 @@ class ViewController: NSViewController {
         super.viewDidLoad()
         view.wantsLayer = true
         view.layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
+        let tracker = AppearanceTrackerView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        tracker.onChange = { [weak self] in self?.systemAppearanceDidChange() }
+        view.addSubview(tracker)
+        appearanceTracker = tracker
     }
 
     override func viewWillAppear() {
