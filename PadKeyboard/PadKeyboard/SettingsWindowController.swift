@@ -375,26 +375,22 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate, NS
 
         return pane([
             .setting("中文键盘", layoutPopup),
-            .note("选择 9 键拼音或 26 键拼音；键盘顶栏的「9键 / 26键」和菜单栏「布局 → 中文拼音键盘」也能切换。"),
+            .note("选 9 键或 26 键拼音；键盘顶栏「9键 / 26键」也能切换。"),
             .setting("九宫格符号", symbolRow(field: nineSymbolsField, reset: #selector(resetNineSymbols))),
             .setting("数字页符号", symbolRow(field: numberSymbolsField, reset: #selector(resetNumberSymbols))),
-            .note("用空格分隔，按填写顺序从上到下显示，可滚动选择；留空或点「恢复默认」使用内置符号。"),
+            .note("空格分隔，按顺序从上到下；留空或「恢复默认」用内置符号。"),
             .setting("候选词数量", limitRow),
-            .note("候选栏只给出词库里的真实词和短语，按词频排序；数量多时可以左右滑动，不必翻页。"),
+            .note("只给出词库里的词和短语，数量多时可左右滑动。"),
             .wide(pinyinCheck),
-            .note("候选栏左侧显示正在输入的拼音：9 键显示数字对应的拼音，26 键显示输入的字母串，打错时能看出来。"),
+            .note("左侧显示正在输入的拼音：9 键显示数字拼音，26 键显示字母串。"),
             .wide(fuzzyCheck),
-            .note("z/zh、c/ch、s/sh、n/l、f/h、前后鼻音不分时开启：按其中任一种拼写输入，"
-                  + "两种读音的词都会出现在候选里。"),
+            .note("模糊 z/zh、c/ch、s/sh、n/l、f/h 及前后鼻音。"),
             .wide(traditionalCheck),
-            .note("候选以繁体显示和上屏；词库本身是简体，学习记录也按简体记。"),
+            .note("候选以繁体显示和上屏；词库和学习记录仍为简体。"),
             .wide(learnCheck),
             .note("选过的词下次排在候选前面，不用的会慢慢淡出。"),
             .gap,
-            .note("词库：雾凇拼音（rime-ice，GPL-3.0）的字表、基础词库、扩展词库和大字表，"
-                  + "权重用 SUBTLEX-CH 口语语料（Cai & Brysbaert 2010，CC BY 4.0）校准；"
-                  + "繁简转换表来自 OpenCC（Apache-2.0）。"
-                  + "用 tools/build_t9_dictionary.py 重建。"),
+            .note("词库：雾凇拼音（GPL-3.0），权重用 SUBTLEX-CH 校准；繁简表来自 OpenCC（Apache-2.0）。"),
         ])
     }
 
