@@ -71,7 +71,7 @@ final class AppleLayoutsTests: XCTestCase {
     /// Built in, fourth in the list, under an id of its own that stays.
     func testItIsTheFourthBuiltIn() {
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.name),
-                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "符号", "123"])
+                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "26键拼音", "符号", "123"])
         let builtIn = KeyboardLayout.builtIns[3]
         XCTAssertEqual(builtIn.id, KeyboardLayout.accessibilityKeyboardID)
         XCTAssertTrue(builtIn.isBuiltIn)

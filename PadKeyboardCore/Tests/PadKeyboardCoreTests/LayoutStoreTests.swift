@@ -51,7 +51,7 @@ final class LayoutStoreTests: XCTestCase {
         var mine = KeyboardLayout.extended
         mine.name = "My Extended"
         store.save(mine)
-        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "My Extended", "Accessibility Keyboard", "九宫格", "符号", "123"])
+        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "My Extended", "Accessibility Keyboard", "九宫格", "26键拼音", "符号", "123"])
         store.delete(id: KeyboardLayout.extendedID)
         XCTAssertEqual(store.loadAll(), KeyboardLayout.builtIns)
     }
@@ -61,7 +61,7 @@ final class LayoutStoreTests: XCTestCase {
     func testLayoutsComeBackStandardFirstThenByName() {
         let b = layout("Coding"), a = layout("arrows only")
         store.save(b); store.save(a)
-        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "符号", "123", "arrows only", "Coding"])
+        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "26键拼音", "符号", "123", "arrows only", "Coding"])
         XCTAssertEqual(store.layout(id: b.id), b)
     }
 
@@ -69,7 +69,7 @@ final class LayoutStoreTests: XCTestCase {
         let copy = store.duplicate(.standard, name: "Standard copy")!
         XCTAssertNotEqual(copy.id, KeyboardLayout.standardID)
         XCTAssertEqual(copy.rows, KeyboardLayout.standard.rows)
-        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "符号", "123", "Standard copy"])
+        XCTAssertEqual(store.loadAll().map(\.name), ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "26键拼音", "符号", "123", "Standard copy"])
     }
 
     func testDeleteRemovesAUserLayout() {
@@ -135,7 +135,8 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.standardID, in: all), .standardMultilingual)
         XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.extendedID, in: all), KeyboardLayout.builtIns[3])
         XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.accessibilityKeyboardID, in: all), .nineKey)
-        XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.nineKeyID, in: all), .symbolKey)
+        XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.nineKeyID, in: all), .pinyin26)
+        XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.pinyin26ID, in: all), .symbolKey)
         XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.symbolKeyID, in: all), .numberPage)
         XCTAssertEqual(KeyboardLayout.next(after: KeyboardLayout.numberPageID, in: all), a)
         XCTAssertEqual(KeyboardLayout.next(after: b.id, in: all), .standard)

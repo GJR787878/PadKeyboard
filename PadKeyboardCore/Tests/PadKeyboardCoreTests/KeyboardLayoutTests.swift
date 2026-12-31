@@ -82,11 +82,11 @@ final class KeyboardLayoutTests: XCTestCase {
     func testBuiltInsHaveFixedIDsAndNoProblems() {
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.id),
                        [KeyboardLayout.standardID, KeyboardLayout.standardMultilingualID, KeyboardLayout.extendedID,
-                        KeyboardLayout.accessibilityKeyboardID, KeyboardLayout.nineKeyID,
+                        KeyboardLayout.accessibilityKeyboardID, KeyboardLayout.nineKeyID, KeyboardLayout.pinyin26ID,
                         KeyboardLayout.symbolKeyID, KeyboardLayout.numberPageID])
         XCTAssertEqual(KeyboardLayout.builtIns.map(\.name),
-                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "符号", "123"])
-        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 7)
+                       ["Standard", "Standard Multilingual", "Extended", "Accessibility Keyboard", "九宫格", "26键拼音", "符号", "123"])
+        XCTAssertEqual(Set(KeyboardLayout.builtIns.map(\.id)).count, 8)
         for layout in KeyboardLayout.builtIns { XCTAssertEqual(layout.problems, [], layout.name) }
     }
 

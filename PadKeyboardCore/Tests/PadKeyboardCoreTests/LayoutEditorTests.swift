@@ -336,7 +336,7 @@ final class LayoutGeometryTests: XCTestCase {
         XCTAssertEqual([g.keyWidth, g.keyHeight, g.keySpacing, g.rowSpacing, g.padding], [36, 32, 3, 3, 8])
         // The compact layouts (九宫格, its 26-key pair and the 符号 / 123 pages)
         // carry sizes of their own; the others keep the defaults.
-        let compact: Set<UUID> = [KeyboardLayout.nineKeyID, KeyboardLayout.standardMultilingualID,
+        let compact: Set<UUID> = [KeyboardLayout.nineKeyID, KeyboardLayout.pinyin26ID, KeyboardLayout.standardMultilingualID,
                                   KeyboardLayout.symbolKeyID, KeyboardLayout.numberPageID]
         for layout in KeyboardLayout.builtIns where !compact.contains(layout.id) {
             XCTAssertEqual(layout.geometry, g, layout.name)
