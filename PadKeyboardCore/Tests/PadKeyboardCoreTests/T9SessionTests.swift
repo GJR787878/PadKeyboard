@@ -134,21 +134,25 @@ final class T9SessionTests: XCTestCase {
         XCTAssertFalse(session.isComposing)
     }
 
-    // MARK: - 整句
+    // MARK: - 真实词候选（不再合成整句）
 
-    func testLongRunOffersASentenceFirst() {
+    func testLongRunDoesNotFabricateSentence() {
+        // The old 整句 DP built 我们你好 from single-character weights; only
+        // real dictionary words are offered now, so no synthetic sentence
+        // should appear ahead of (or instead of) dictionary candidates.
         let (session, _) = makeSession()
         for d in "9663664426" { session.handle(.digit(d)) }
         let offer = session.offer()
-        XCTAssertEqual(offer.candidates.first?.text, "我们你好")
+        XCTAssertFalse(offer.candidates.contains { $0.text == "我们你好" })
     }
 
-    func testSentencesCanBeTurnedOff() {
-        var options = T9Session.Options()
-        options.offersSentences = false
-        let (session, _) = makeSession(options)
-        for d in "9663664426" { session.handle(.digit(d)) }
-        XCTAssertNotEqual(session.offer().candidates.first?.text, "我们你好")
+    // Bundled dictionary: the first candidate for ni hao / hao de / mei wen ti
+    // must be the real word, never a character-by-character guess.
+    func testBundledDictionaryFirstCandidatesAreRealWords() {
+        let engine = T9Engine.shared
+        XCTAssertEqual(engine.candidates(for: "64426").first?.text, "你好")
+        XCTAssertEqual(engine.candidates(for: "42633").first?.text, "好的")
+        XCTAssertEqual(engine.candidates(for: "63493684").first?.text, "没问题")
     }
 
     // MARK: - Learning

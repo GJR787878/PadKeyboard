@@ -85,16 +85,9 @@ public final class PinyinSession {
         let boost = lexicon.boosts()
         var out: [T9Candidate] = []
 
-        if o.offersSentences, letters.count >= 3 {
-            let sentenceDigits = T9Engine.digits(forPinyin: letters) ?? ""
-            for sentence in engine.sentences(forPinyin: letters, boost: boost) {
-                out.append(T9Candidate(
-                    text: sentence.text,
-                    digits: sentenceDigits,
-                    weight: sentence.words.reduce(0) { $0 + $1.weight },
-                    pinyin: sentence.pinyin))
-            }
-        }
+        // Only real dictionary words and matching prefixes. Synthetic 整句
+        // readings were removed: cutting characters by raw frequency produced
+        // nonsense ahead of complete words (你好 / 好的 / 没问题).
         out.append(contentsOf: engine.candidates(forPinyin: letters, limit: o.candidateLimit, boost: boost))
 
         dictionarySpelling = [:]

@@ -337,9 +337,6 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         layoutPopup.selectItem(at: keyboard?.currentChineseLayoutID == KeyboardLayout.pinyin26ID ? 1 : 0)
         layoutPopup.target = self
         layoutPopup.action = #selector(chineseLayoutChanged(_:))
-        let limitCheck = NSButton(checkboxWithTitle: "整句连打",
-                                  target: self, action: #selector(t9SentencesToggled(_:)))
-        limitCheck.state = settings.t9OffersSentences ? .on : .off
         let pinyinCheck = NSButton(checkboxWithTitle: "显示正在输入的拼音",
                                    target: self, action: #selector(t9PinyinToggled(_:)))
         pinyinCheck.state = settings.t9ShowsPinyin ? .on : .off
@@ -363,12 +360,9 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .setting("中文键盘", layoutPopup),
             .note("选择 9 键拼音或 26 键拼音；键盘顶栏的「9键 / 26键」和菜单栏「布局 → 中文拼音键盘」也能切换。"),
             .setting("候选词数量", limitRow),
-            .note("候选栏可以左右滑动，数量多时不必翻页。"),
+            .note("候选栏只给出词库里的真实词和短语，按词频排序；数量多时可以左右滑动，不必翻页。"),
             .wide(pinyinCheck),
             .note("候选栏左侧显示正在输入的拼音：9 键显示数字对应的拼音，26 键显示输入的字母串，打错时能看出来。"),
-            .wide(limitCheck),
-            .note("连续输入多个字的拼音时，候选栏先给出整句，再给出单个词。"
-                  + "关闭后只能一个词一个词地选。"),
             .wide(fuzzyCheck),
             .note("z/zh、c/ch、s/sh、n/l、f/h、前后鼻音不分时开启：按其中任一种拼写输入，"
                   + "两种读音的词都会出现在候选里。"),
@@ -395,10 +389,6 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let limit = Settings.clampT9CandidateLimit(sender.integerValue)
         sender.integerValue = limit
         keyboard?.applyT9CandidateLimit(limit)
-    }
-
-    @objc private func t9SentencesToggled(_ sender: NSButton) {
-        keyboard?.applyT9OffersSentences(sender.state == .on)
     }
 
     @objc private func t9PinyinToggled(_ sender: NSButton) {

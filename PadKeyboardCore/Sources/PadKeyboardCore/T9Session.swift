@@ -66,8 +66,6 @@ public final class T9Session {
     public struct Options: Equatable {
         /// How many candidates the strip holds.
         public var candidateLimit: Int
-        /// Offer 整句 readings — the digits cut into several whole words.
-        public var offersSentences: Bool
         /// Which pinyin pairs the user does not tell apart.
         public var fuzzy: T9FuzzyPinyin
         /// Write candidates in traditional characters.
@@ -76,12 +74,10 @@ public final class T9Session {
         public var learns: Bool
 
         public init(candidateLimit: Int = 24,
-                    offersSentences: Bool = true,
                     fuzzy: T9FuzzyPinyin = .none,
                     traditional: Bool = false,
                     learns: Bool = true) {
             self.candidateLimit = candidateLimit
-            self.offersSentences = offersSentences
             self.fuzzy = fuzzy
             self.traditional = traditional
             self.learns = learns
@@ -121,15 +117,10 @@ public final class T9Session {
         let boost = lexicon.boosts()
         var out: [T9Candidate] = []
 
-        // 整句 first: a long run of digits read as whole words is what the
-        // user meant by typing it all.
-        if o.offersSentences, digits.count >= 4 {
-            for sentence in engine.sentences(for: digits, boost: boost) {
-                out.append(T9Candidate(text: sentence.text, digits: digits,
-                                       weight: sentence.words.reduce(0) { $0 + $1.weight },
-                                       pinyin: sentence.pinyin))
-            }
-        }
+        // Only dictionary words and phrases. The old 整句 DP stitched single
+        // characters together with their raw frequencies and put nonsense
+        // ahead of real words (ni hao → 你哈哦, hao de → 哈哦呃呃). Dropping
+        // that synthetic sentence keeps 你好 / 好的 / 没问题 first.
         out.append(contentsOf: engine.candidates(for: digits, limit: o.candidateLimit,
                                                  fuzzy: o.fuzzy, boost: boost))
 

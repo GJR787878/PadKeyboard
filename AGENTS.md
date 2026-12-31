@@ -34,8 +34,8 @@ PadKeyboard/                      macOS 应用（Xcode 工程 + AppKit 源码）
 PadKeyboardCore/
   Sources/PadKeyboardCore/        与 AppKit 无关的核心逻辑（Linux CI 可测）
     T9Engine.swift                数字/字母→中文候选、pinyin(forDigits:) 音节切分、sentences、候选排序
-    T9Session.swift               九宫格会话（数字串、候选、整句、模糊音、繁体、学习）
-    PinyinSession.swift           26 键拼音会话（字母串、候选、整句、上屏、学习、标点）
+    T9Session.swift               九宫格会话（数字串、真实词候选、拼音串、模糊音、繁体、学习）
+    PinyinSession.swift           26 键拼音会话（字母串、真实词候选、上屏、学习、标点）
     T9UserLexicon.swift           用户词频（t9-lexicon.json，按词 boost）
     T9Traditional.swift           简→繁转换
     StandardLayout.swift          内置布局定义与固定 UUID（含 nineKey、pinyin26、symbolKey、numberPage）
@@ -107,8 +107,8 @@ Workflow 细节：
 
 - `ViewController.keyPressed` 先处理 `if isNineKeyLayout, handleNineKey(key)`。
 - `handleNineKey`：数字键→`T9Session.handle(.digit)`；空格/标点/退格/清空等由 `T9Key` 处理；首次输入数字且系统当前是组合式 IME 时 `InputSourceSwitcher.selectEnglishLayout()`（防止系统 IME 吞掉后续上屏文本）。
-- `T9Session.options` 每次读取 `Settings`：`t9CandidateLimit`、`t9OffersSentences`、`t9FuzzyPinyin`、`t9Traditional`、`t9LearnsWords && learnWords`。
-- 候选：`T9Engine` 用数字键索引 `byDigits`；排序用两阶段上界剪枝（`keyExpansionLimit`/`perKeyLimit`），整句由 `sentences(for:)` DP 切分，尾词可前缀匹配。
+- `T9Session.options` 每次读取 `Settings`：`t9CandidateLimit`、`t9FuzzyPinyin`、`t9Traditional`、`t9LearnsWords && learnWords`。
+- 候选：`T9Engine` 用数字键索引 `byDigits`；排序用两阶段上界剪枝（`keyExpansionLimit`/`perKeyLimit`）。候选栏只用 `candidates(for:)` 的真实词和短语；`T9Engine.sentences(for:)` 整句 DP 仅保留在 Core API/单元测试里，未接入候选栏（单字频次拼凑会乱切，如 ni hao→你哈哦）。
 - **拼音串 caption**：`T9Engine.pinyin(forDigits:)` 对任意非空 2–9 数字串：整词命中直接返回其拼音；否则用单字音节表做 DP（长音节优先、权重打破同码拼写平局），切不出的数字用 `2→a 3→d 4→g 5→j 6→m 7→p 8→t 9→w` 兜底；非法字符返回 `nil`。
 - 候选栏显示条件：`!offer.candidates.isEmpty || !caption.isEmpty`；`showBalloon` 与 `SuggestionBarView.draw` 都允许「只有 caption、没有候选」。
 - 模糊音只有多字母组（`T9FuzzyPinyin.standard` 8 组），故意不含 `n/l`、`f/h`（单字母组会在数字层误伤太多词）。
@@ -123,7 +123,7 @@ Workflow 细节：
   - `Space`→`.space`；`Backspace`→`.backspace`；`Command.clearComposing`→`.clear`；`Return`→`.commitAndPass`；`，。？.,?`→`.commitThen(key)`；
   - 其他键（`123`/符号/`中英`/`Shift` 等）若正在组合先试 `handleSuggestionKey(key)`（方向键），否则**直接返回 false 放行，绝不误提交半截拼音**。
 - `PinyinSession`：
-  - `offer()`：`letters` 非空时，若 `offersSentences && letters.count >= 3` 先取 `engine.sentences(forPinyin:letters)`，再取 `engine.candidates(forPinyin:letters)`；`pinyin`/`letters` 永远返回原始字母串（乱打也显示）；繁体转换用 `T9Traditional`。
+  - `offer()`：`letters` 非空时只取 `engine.candidates(forPinyin:letters)`（真实词/短语）；`pinyin`/`letters` 永远返回原始字母串（乱打也显示）；繁体转换用 `T9Traditional`。
   - `T9Engine.candidates(forPinyin:)`：先把字母转九宫格数字 `digits(forPinyin:)` 取宽候选（`keyExpansion:128, perKeyEntries:24`），再按词条拼音去空格后与输入做**精确匹配在前、前缀匹配在后**过滤。
   - 空格/Return 提交首选；无候选时空格清空字母；标点提交首选后发送标点；`pick` 与九宫格共用同一个 `t9-lexicon.json` 学习。
 - 中文侧与英文侧切换：`isChineseSideLayout = isNineKeyLayout || isPinyin26Layout || isPageLayout`。`中/英` 在中文侧 → `standardMultilingual` 并 `selectEnglishLayout()`；在英文侧 → 回到 `currentChineseLayoutID`（`UserDefaults` key `padKeyboardChineseLayoutID`，只接受 `nineKeyID`/`pinyin26ID`）。
@@ -178,7 +178,7 @@ Workflow 细节：
 9. **osk-guard 不要动 `ALWAYS(2)`**，也不要把它做成 LaunchDaemon 或放到登录前；它必须是用户级 `Aqua` LaunchAgent。系统升级/erhai 版本变化可能改通知编码，需重新核对。
 10. **词库许可**：`t9_dictionary.txt` 是 GPL-3.0 数据，不要 relocate/合并进 MIT 代码文件头；`THIRD-PARTY-NOTICES.md` 必须保留并随发布包分发；改词库用 `tools/build_t9_dictionary.py`。
 11. **提交与交流**：提交标题用中文（历史如此），改动说明写清原因/影响；不要提交 `.build/`、`build/`、用户数据文件或未验证的 Release 声明。
-12. **发布前必须双 CI 绿**：main 的 Core tests + Build check 成功后，再打 tag 等 Release 成功。写 Core 测试时注意测试样例词典无某个单字词时，整句 DP 不一定能切出前缀路径（写测试前先理解 `T9Engine.sentences` 的整词/单字约束）。
+12. **发布前必须双 CI 绿**：main 的 Core tests + Build check 成功后，再打 tag 等 Release 成功。写 Core 测试时注意 `T9Engine.sentences` 只留在 Core 内部测试，候选栏不再提供合成整句。
 
 ## 7. 常见任务清单
 

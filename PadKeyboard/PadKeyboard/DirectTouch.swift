@@ -97,10 +97,12 @@ enum ResizeCorner: CaseIterable {
 }
 
 /// A transparent drag target over one corner of the keyboard. It is kept
-/// above the bars and keys by the view controller, but lets buttons under it
-/// keep their own clicks and taps: dragging resizes, a tap on a button still
-/// presses that button. It survives `buildKeyboard()` so a live resize never
-/// tears down the gesture that is driving it.
+/// above the bars and keys by the view controller and covers a generous
+/// corner square: a press belongs to the resize gesture (dragging resizes),
+/// while a plain tap with no drag is forwarded to the control under it, so
+/// keys and the settings gear in the corner still press as usual. It survives
+/// `buildKeyboard()` so a live resize never tears down the gesture that is
+/// driving it.
 final class CornerResizeHandle: NSView {
     let corner: ResizeCorner
     var onBegin: ((ResizeCorner, NSPoint) -> Void)?
@@ -111,11 +113,13 @@ final class CornerResizeHandle: NSView {
     private var mouseActive = false
     private var mouseDragging = false
     private var mouseStart = NSPoint.zero
+    private var mouseControl: NSControl?
 
     private var touchActive = false
     private var touchDragging = false
     private var trackedTouch: Any?
     private var touchStart = NSPoint.zero
+    private var touchControl: NSControl?
 
     init(corner: ResizeCorner) {
         self.corner = corner
@@ -134,17 +138,49 @@ final class CornerResizeHandle: NSView {
     /// top corner both resized and moved the keyboard.
     override var mouseDownCanMoveWindow: Bool { false }
 
-    /// Let a control underneath keep a tap or click; everything else (the
-    /// bar backgrounds, the padding) belongs to the resize gesture.
+    /// Claim the whole corner square, controls included: dragging anywhere in
+    /// it resizes. Taps are not lost — `mouseUp` / touch end presses the
+    /// control found under the press point when no drag happened.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview else { return nil }
         let local = convert(point, from: superview)
         guard bounds.contains(local) else { return nil }
-        for sibling in superview.subviews where sibling !== self && !(sibling is CornerResizeHandle) {
-            guard !sibling.isHidden, sibling.alphaValue > 0.01 else { continue }
-            if let hit = sibling.hitTest(point), hit is NSControl { return nil }
-        }
         return self
+    }
+
+    /// The control under a point given in the superview's coordinates, if
+    /// any. Handles themselves are skipped.
+    private func control(atSuperviewPoint point: NSPoint) -> NSControl? {
+        guard let superview else { return nil }
+        for sibling in superview.subviews.reversed()
+            where sibling !== self && !(sibling is CornerResizeHandle) {
+            guard !sibling.isHidden, sibling.alphaValue > 0.01 else { continue }
+            if let hit = sibling.hitTest(point), let control = hit as? NSControl {
+                return control
+            }
+        }
+        return nil
+    }
+
+    private func control(at event: NSEvent) -> NSControl? {
+        guard let superview else { return nil }
+        return control(atSuperviewPoint: superview.convert(event.locationInWindow, from: nil))
+    }
+
+    private func control(atTouch touch: NSTouch) -> NSControl? {
+        guard let superview else { return nil }
+        let local = touch.location(in: self)
+        return control(atSuperviewPoint: superview.convert(local, from: self))
+    }
+
+    /// Press a control that sat under a tap in the corner.
+    private func press(_ control: NSControl?) {
+        guard let control else { return }
+        if let button = control as? NSButton {
+            button.performClick(nil)
+        } else {
+            control.sendAction(control.action, to: control.target)
+        }
     }
 
     // MARK: Mouse
@@ -153,6 +189,7 @@ final class CornerResizeHandle: NSView {
         (NSApp.delegate as? AppDelegate)?.noteUserActivity()
         mouseActive = true
         mouseDragging = false
+        mouseControl = control(at: event)
         mouseStart = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
     }
 
@@ -161,6 +198,7 @@ final class CornerResizeHandle: NSView {
         let now = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         if !mouseDragging, hypot(now.x - mouseStart.x, now.y - mouseStart.y) >= dragThreshold {
             mouseDragging = true
+            mouseControl = nil
             onBegin?(corner, mouseStart)
         }
         if mouseDragging { onMove?(now) }
@@ -171,6 +209,11 @@ final class CornerResizeHandle: NSView {
         if mouseDragging {
             onMove?(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
             onEnd?()
+        } else {
+            // A plain click belongs to the key/button under the corner.
+            let target = mouseControl
+            mouseControl = nil
+            press(target)
         }
         mouseActive = false
         mouseDragging = false
@@ -190,12 +233,20 @@ final class CornerResizeHandle: NSView {
                 let now = touchScreenPoint(touch, in: self)
                 if !touchDragging, hypot(now.x - touchStart.x, now.y - touchStart.y) >= dragThreshold {
                     touchDragging = true
+                    touchControl = nil
                     onBegin?(corner, touchStart)
                 }
                 if touchDragging { onMove?(now) }
             }
             if !ended.isEmpty {
-                if touchDragging { onEnd?() }
+                if touchDragging {
+                    onEnd?()
+                } else {
+                    // A finger tap in the corner presses the key/button under it.
+                    let target = touchControl
+                    touchControl = nil
+                    press(target)
+                }
                 touchActive = false
                 touchDragging = false
                 trackedTouch = nil
@@ -207,6 +258,7 @@ final class CornerResizeHandle: NSView {
             touchDragging = false
             trackedTouch = touch.identity
             touchStart = touchScreenPoint(touch, in: self)
+            touchControl = control(atTouch: touch)
         }
     }
 }

@@ -45,8 +45,8 @@
 | 文件 | 职责 |
 |---|---|
 | `T9Engine.swift` | 读入词库文本，按数字键建索引 `byDigits`；`ranked(...)` 排序（两阶段上界剪枝）；`candidates(for:)` 数字候选；`candidates(forPinyin:limit:boost:)` 26 键字母候选；`sentences(for:)` / `sentences(forPinyin:)` 整句 DP；`pinyin(forDigits:)` 任意数字串转可读拼音串（音节 DP + 单数字字母兜底）；`shared` 从 Bundle.module 懒加载内置词库 |
-| `T9Session.swift` | 九宫格输入会话：`digits`、`handle(T9Key)`、`offer()`（候选+整句+拼音 caption+繁体转换）、`pick`、`lexicon` 学习、`options` 闭包实时读设置 |
-| `PinyinSession.swift` | 26 键拼音会话：`letters`、`handle(PinyinKey)`、`offer()`（整句+字母过滤候选，永远返回原字母串）、`pick`、与九宫格共用 `T9UserLexicon` |
+| `T9Session.swift` | 九宫格输入会话：`digits`、`handle(T9Key)`、`offer()`（真实词候选+拼音 caption+繁体转换）、`pick`、`lexicon` 学习、`options` 闭包实时读设置 |
+| `PinyinSession.swift` | 26 键拼音会话：`letters`、`handle(PinyinKey)`、`offer()`（字母过滤真实词候选，永远返回原字母串）、`pick`、与九宫格共用 `T9UserLexicon` |
 | `T9UserLexicon.swift` | 用户词频模型 `T9UserLexicon`（按词记录分数、30 天半衰、`boosts()` 按词返回加性 boost）与 JSON 存储 `T9UserLexiconStore` |
 | `T9Traditional.swift` | OpenCC 简→繁表转换（候选输出繁体、词频仍按简体记） |
 | `StandardLayout.swift` | 内置布局（`standard`、`standardMultilingual`、`extended`、`accessibilityKeyboard`、`nineKey`、`pinyin26`、`symbolKey`、`numberPage`）与固定 UUID；内置布局列表 `builtIns` |
@@ -115,7 +115,6 @@
 ```
 字母 A–Z（忽略大小写）→ PinyinKey.letter → PinyinSession.letters 追加
   → PinyinSession.offer():
-      letters.count >= 3 且 offersSentences → engine.sentences(forPinyin: letters)
       engine.candidates(forPinyin: letters, limit:, boost:)
       繁体转换（如有）、按文本去重、截断
       pinyin = letters（原样，包括乱码）

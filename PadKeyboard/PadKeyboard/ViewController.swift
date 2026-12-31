@@ -764,8 +764,11 @@ class ViewController: NSViewController {
 
     // MARK: - Corner resize
 
-    /// Side of the transparent corner drag targets, in points.
-    private let cornerResizeSide: CGFloat = 24
+    /// Side of the transparent corner drag targets, in points. The target
+    /// deliberately reaches further into the keyboard than the visible corner:
+    /// 64 pt keeps the whole corner region draggable even when a finger lands a
+    /// little inside, and a plain tap is forwarded to the key under it.
+    private let cornerResizeSide: CGFloat = 64
 
     private struct CornerResizeSession {
         let corner: ResizeCorner
@@ -984,12 +987,6 @@ class ViewController: NSViewController {
 
     func applyT9CandidateLimit(_ limit: Int) {
         settings.t9CandidateLimit = limit
-        settingsStore.save(settings)
-        refreshComposingCandidatesIfNeeded()
-    }
-
-    func applyT9OffersSentences(_ on: Bool) {
-        settings.t9OffersSentences = on
         settingsStore.save(settings)
         refreshComposingCandidatesIfNeeded()
     }
@@ -1311,7 +1308,6 @@ class ViewController: NSViewController {
             guard let self else { return T9Session.Options() }
             return T9Session.Options(
                 candidateLimit: self.settings.t9CandidateLimit,
-                offersSentences: self.settings.t9OffersSentences,
                 fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
                 traditional: self.settings.t9Traditional,
                 learns: self.settings.t9LearnWords)
@@ -1338,7 +1334,6 @@ class ViewController: NSViewController {
             guard let self else { return T9Session.Options() }
             return T9Session.Options(
                 candidateLimit: self.settings.t9CandidateLimit,
-                offersSentences: self.settings.t9OffersSentences,
                 fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
                 traditional: self.settings.t9Traditional,
                 learns: self.settings.t9LearnWords)

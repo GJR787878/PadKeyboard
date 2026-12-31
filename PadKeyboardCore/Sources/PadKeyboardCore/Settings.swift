@@ -180,9 +180,6 @@ public struct Settings: Codable, Equatable {
         didSet { t9CandidateLimit = Settings.clampT9CandidateLimit(t9CandidateLimit) }
     }
 
-    /// Offer 整句 readings: a long run of digits cut into whole words.
-    public var t9OffersSentences: Bool
-
     /// Which pinyin pairs the user does not tell apart on the 九宫格 — the
     /// southern-Chinese confusions, off by default.
     public var t9FuzzyPinyin: Bool
@@ -269,7 +266,6 @@ public struct Settings: Codable, Equatable {
                 appPanelIconSpacing: Int = 14,
                 appPanelEdgeSpacing: Int = 10,
                 t9CandidateLimit: Int = 24,
-                t9OffersSentences: Bool = true,
                 t9FuzzyPinyin: Bool = false,
                 t9Traditional: Bool = false,
                 t9LearnWords: Bool = true,
@@ -308,7 +304,6 @@ public struct Settings: Codable, Equatable {
         self.appPanelIconSpacing = Settings.clampAppPanelIconSpacing(appPanelIconSpacing)
         self.appPanelEdgeSpacing = Settings.clampAppPanelEdgeSpacing(appPanelEdgeSpacing)
         self.t9CandidateLimit = Settings.clampT9CandidateLimit(t9CandidateLimit)
-        self.t9OffersSentences = t9OffersSentences
         self.t9FuzzyPinyin = t9FuzzyPinyin
         self.t9Traditional = t9Traditional
         self.t9LearnWords = t9LearnWords
@@ -379,7 +374,7 @@ public struct Settings: Codable, Equatable {
              appPanelIconSize, appPanelOpacityPercent, appPanelHiddenApps, appPanelAutoHideSeconds,
              appPanelHoverZoom, appPanelOutlineWidth, appPanelOutlineGap,
              appPanelIconSpacing, appPanelEdgeSpacing,
-             t9CandidateLimit, t9OffersSentences, t9FuzzyPinyin, t9Traditional,
+             t9CandidateLimit, t9FuzzyPinyin, t9Traditional,
              t9LearnWords, t9ShowsPinyin
     }
 
@@ -438,7 +433,6 @@ public struct Settings: Codable, Equatable {
         // defaults of a new install, so an update changes nothing.
         self.t9CandidateLimit = Settings.clampT9CandidateLimit(
             try c.decodeIfPresent(Int.self, forKey: .t9CandidateLimit) ?? 24)
-        self.t9OffersSentences = try c.decodeIfPresent(Bool.self, forKey: .t9OffersSentences) ?? true
         self.t9FuzzyPinyin = try c.decodeIfPresent(Bool.self, forKey: .t9FuzzyPinyin) ?? false
         self.t9Traditional = try c.decodeIfPresent(Bool.self, forKey: .t9Traditional) ?? false
         self.t9LearnWords = try c.decodeIfPresent(Bool.self, forKey: .t9LearnWords) ?? true
