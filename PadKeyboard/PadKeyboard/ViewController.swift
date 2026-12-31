@@ -1598,8 +1598,12 @@ class ViewController: NSViewController {
                     frame.origin.y = y + keyHeight - CGFloat(span.fromTop + span.height)   // the window counts from below
                 }
                 // A tall key (九宫格's 搜索) stands over its row and the one below.
+                // AppKit's y grows upwards here, so the extra height has to
+                // come off the origin to extend towards the lower rows.
                 if key.rowSpan > 1 {
-                    frame.size.height = keyHeight * CGFloat(key.rowSpan) + rowSpacing * CGFloat(key.rowSpan - 1)
+                    let extra = (keyHeight + rowSpacing) * CGFloat(key.rowSpan - 1)
+                    frame.size.height = keyHeight + extra
+                    frame.origin.y -= extra
                 }
                 let btn = KeyButton(frame: frame)
                 btn.identifier = NSUserInterfaceItemIdentifier(key.id)
