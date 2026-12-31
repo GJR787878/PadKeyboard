@@ -20,7 +20,10 @@ to the parts inherited from AllyKeyboard; see [LICENSE](LICENSE) and
 
 - **九宫格 T9 Chinese input** — 2–9 pinyin keypad with a ~900k-entry sentence-aware lexicon
   (from 雾凇拼音 rime-ice, tuned with SUBTLEX-CH frequencies), traditional Chinese output,
-  user word-frequency learning and fuzzy pinyin.
+  user word-frequency learning and fuzzy pinyin. The typed pinyin string is always shown in the
+  candidate strip, even for incomplete or nonsensical input.
+- **26-key pinyin (v2.8)** — built-in 26-key pinyin layout sharing the same lexicon and learned
+  words; switch between 9-key and 26-key pinyin from the top bar, the Layout menu or Settings.
 - **Phone-style floating keyboard** — compact floating panel shared by the 9-key, 26-key,
   symbol and 123 layouts; horizontal candidate bar; emoji picker; retype and search keys.
 - **Built for touch on tablets** — direct-touch key press and drag support, floating launcher,

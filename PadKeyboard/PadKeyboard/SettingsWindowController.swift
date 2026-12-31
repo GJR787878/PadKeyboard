@@ -332,6 +332,11 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     /// they are few and all its own, like the next-word ones.
     private func makeNineKeyView() -> NSView {
         let settings = keyboard?.currentSettings ?? Settings()
+        let layoutPopup = NSPopUpButton()
+        layoutPopup.addItems(withTitles: ["9键拼音（九宫格）", "26键拼音"])
+        layoutPopup.selectItem(at: keyboard?.currentChineseLayoutID == KeyboardLayout.pinyin26ID ? 1 : 0)
+        layoutPopup.target = self
+        layoutPopup.action = #selector(chineseLayoutChanged(_:))
         let limitCheck = NSButton(checkboxWithTitle: "整句连打",
                                   target: self, action: #selector(t9SentencesToggled(_:)))
         limitCheck.state = settings.t9OffersSentences ? .on : .off
@@ -355,6 +360,8 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         limitRow.spacing = 6
 
         return pane([
+            .setting("中文键盘", layoutPopup),
+            .note("选择 9 键拼音或 26 键拼音；键盘顶栏的「9键 / 26键」和菜单栏「布局 → 中文拼音键盘」也能切换。"),
             .setting("候选词数量", limitRow),
             .note("候选栏可以左右滑动，数量多时不必翻页。"),
             .wide(pinyinCheck),
@@ -378,6 +385,11 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     }
 
     private var t9LimitField: NSTextField!
+
+    @objc private func chineseLayoutChanged(_ sender: NSPopUpButton) {
+        let id = sender.indexOfSelectedItem == 1 ? KeyboardLayout.pinyin26ID : KeyboardLayout.nineKeyID
+        keyboard?.chooseChineseLayout(id)
+    }
 
     @objc private func t9LimitChanged(_ sender: NSTextField) {
         let limit = Settings.clampT9CandidateLimit(sender.integerValue)

@@ -294,4 +294,38 @@ final class T9EngineTests: XCTestCase {
             XCTAssertTrue(symbols.contains(s), "missing symbol \(s)")
         }
     }
+
+    func testPinyinCaptionIsAvailableForAnyDigitRun() {
+        let e = T9Engine(dictionary: sample)
+        XCTAssertEqual(e.pinyin(forDigits: "64426"), "ni hao")
+        XCTAssertEqual(e.pinyin(forDigits: "644"), "ni g")
+        XCTAssertEqual(e.pinyin(forDigits: "6464"), "ni ni")
+        XCTAssertEqual(e.pinyin(forDigits: "999"), "www")
+        XCTAssertNil(e.pinyin(forDigits: "64x"))
+        XCTAssertNil(e.pinyin(forDigits: ""))
+    }
+
+    func testPinyin26LetterQueriesUseTheLettersNotOnlyDigits() {
+        let e = T9Engine(dictionary: sample)
+        XCTAssertEqual(e.candidates(forPinyin: "nihao").first?.text, "你好")
+        XCTAssertTrue(e.candidates(forPinyin: "nih").map(\.text).contains("你好"))
+        XCTAssertTrue(e.candidates(forPinyin: "zzzz").isEmpty)
+        XCTAssertTrue(e.candidates(forPinyin: "ni3").isEmpty)
+        XCTAssertEqual(e.sentences(forPinyin: "nihao").first?.text, "你好")
+    }
+
+    func testPinyin26LayoutIsBuiltInAndUsable() {
+        let layout = KeyboardLayout.pinyin26
+        XCTAssertEqual(layout.id, KeyboardLayout.pinyin26ID)
+        XCTAssertEqual(layout.name, "26键拼音")
+        XCTAssertTrue(KeyboardLayout.builtIns.contains(layout))
+        XCTAssertEqual(layout.problems, [])
+        let ids = Set(layout.rows.joined().map(\.action.legacyID))
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+            XCTAssertTrue(ids.contains(String(letter)), "missing \(letter)")
+        }
+        for key in ["Space", "Backspace", "Return", "LangSwitch", "NumberPage"] {
+            XCTAssertTrue(ids.contains(key), "missing \(key)")
+        }
+    }
 }

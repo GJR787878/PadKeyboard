@@ -77,7 +77,11 @@ final class PointerButton: NSButton {
 final class CustomStatusBar: NSView {
 
     private let titleIcon   = NSImageView()
+    private let nineLayoutBtn = NSButton()
+    private let pinyinLayoutBtn = NSButton()
     private let minimizeBtn = PointerButton()
+    /// Chosen from the top bar: the 九宫格 or the 26-key pinyin keyboard.
+    var onSelectChineseLayout: ((UUID) -> Void)?
     /// Shown while the app is not yet allowed under Accessibility — the keys
     /// would light up but type nothing. Tapping it opens the exact pane of
     /// System Settings where the switch is.
@@ -97,6 +101,7 @@ final class CustomStatusBar: NSView {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
         setupTitle()
+        setupChineseLayoutButtons()
         setupMinimizeButton()
         setupPermissionButton()
         touchDragger = TouchWindowDragger(view: self)
@@ -109,6 +114,14 @@ final class CustomStatusBar: NSView {
             titleIcon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             titleIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleIcon.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
+            nineLayoutBtn.leadingAnchor.constraint(equalTo: titleIcon.trailingAnchor, constant: 8),
+            nineLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            nineLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
+            nineLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
+            pinyinLayoutBtn.leadingAnchor.constraint(equalTo: nineLayoutBtn.trailingAnchor, constant: 4),
+            pinyinLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pinyinLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
+            pinyinLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 36),
             minimizeBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.5),
             minimizeBtn.widthAnchor.constraint(equalTo: minimizeBtn.heightAnchor, multiplier: 3),
             minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -135,6 +148,39 @@ final class CustomStatusBar: NSView {
         }
         addSubview(titleIcon)
     }
+
+    private func setupChineseLayoutButtons() {
+        for (button, title, action) in [
+            (nineLayoutBtn, "9键", #selector(nineLayoutTapped)),
+            (pinyinLayoutBtn, "26键", #selector(pinyinLayoutTapped)),
+        ] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.title = title
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 5
+            button.layer?.masksToBounds = true
+            button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+            button.contentTintColor = .white
+            button.target = self
+            button.action = action
+            addSubview(button)
+        }
+        setChineseLayout(KeyboardLayout.nineKeyID)
+    }
+
+    /// Light the button of the Chinese pinyin keyboard currently chosen.
+    func setChineseLayout(_ id: UUID) {
+        let selected = id == KeyboardLayout.pinyin26ID ? pinyinLayoutBtn : nineLayoutBtn
+        for button in [nineLayoutBtn, pinyinLayoutBtn] {
+            button.layer?.backgroundColor = (button === selected
+                ? NSColor.systemBlue.withAlphaComponent(0.75)
+                : NSColor.white.withAlphaComponent(0.14)).cgColor
+        }
+    }
+
+    @objc private func nineLayoutTapped() { onSelectChineseLayout?(KeyboardLayout.nineKeyID) }
+    @objc private func pinyinLayoutTapped() { onSelectChineseLayout?(KeyboardLayout.pinyin26ID) }
 
     private func setupMinimizeButton() {
         minimizeBtn.isBordered             = false
@@ -1075,10 +1121,34 @@ class ViewController: NSViewController {
         Self.t9LexiconStore.save(nineKeySession.lexicon.persisted())
     }
 
-    /// True while the candidate balloon lists 九宫格 candidates instead of
-    /// English word predictions.
+    /// The 26-key pinyin session: letters typed on the compact qwerty and the
+    /// Chinese candidates they offer, from the same dictionary and lexicon.
+    private lazy var pinyinSession: PinyinSession = {
+        let session = PinyinSession(sink: NineKeySink(controller: self))
+        session.options = { [weak self] in
+            guard let self else { return T9Session.Options() }
+            return T9Session.Options(
+                candidateLimit: self.settings.t9CandidateLimit,
+                offersSentences: self.settings.t9OffersSentences,
+                fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
+                traditional: self.settings.t9Traditional,
+                learns: self.settings.t9LearnWords && self.settings.learnWords)
+        }
+        session.lexicon = Self.t9LexiconStore.load()
+        session.onLearned = { [weak self] in self?.savePinyinLexicon() }
+        return session
+    }()
+
+    private func savePinyinLexicon() {
+        Self.t9LexiconStore.save(pinyinSession.lexicon.persisted())
+    }
+
+    /// True while the candidate balloon lists 九宫格 / 26-key pinyin
+    /// candidates instead of English word predictions.
     private var t9CandidateMode = false
+    private var pinyinCandidateMode = false
     private var isNineKeyLayout: Bool { layout.id == KeyboardLayout.nineKeyID }
+    private var isPinyin26Layout: Bool { layout.id == KeyboardLayout.pinyin26ID }
 
     /// The 26-key layout that pairs with 九宫格 for the 中/英 switch: the
     /// keyboard keeps one window size for both, as a tablet keyboard does.
@@ -1088,8 +1158,34 @@ class ViewController: NSViewController {
     private var isPageLayout: Bool {
         layout.id == KeyboardLayout.symbolKeyID || layout.id == KeyboardLayout.numberPageID
     }
-    /// The layouts whose 中/英 goes to the 26-key side: 九宫格 and its pages.
-    private var isChineseSideLayout: Bool { isNineKeyLayout || isPageLayout }
+    /// The layouts whose 中/英 goes to the 26-key English side: the two
+    /// Chinese pinyin layouts and their pages.
+    private var isChineseSideLayout: Bool { isNineKeyLayout || isPinyin26Layout || isPageLayout }
+
+    /// The last Chinese pinyin layout chosen (九宫格 or 26键拼音); 中/英
+    /// returns here after the 26-key English side.
+    private static let chineseLayoutDefaultsKey = "padKeyboardChineseLayoutID"
+    var currentChineseLayoutID: UUID {
+        if let raw = UserDefaults.standard.string(forKey: Self.chineseLayoutDefaultsKey),
+           let id = UUID(uuidString: raw),
+           id == KeyboardLayout.nineKeyID || id == KeyboardLayout.pinyin26ID {
+            return id
+        }
+        return KeyboardLayout.nineKeyID
+    }
+
+    private func rememberChineseLayout(_ id: UUID) {
+        guard id == KeyboardLayout.nineKeyID || id == KeyboardLayout.pinyin26ID else { return }
+        UserDefaults.standard.set(id.uuidString, forKey: Self.chineseLayoutDefaultsKey)
+    }
+
+    /// Switch to one of the two Chinese pinyin keyboards and remember it as
+    /// the one 中/英 comes back to.
+    func chooseChineseLayout(_ id: UUID) {
+        guard id == KeyboardLayout.nineKeyID || id == KeyboardLayout.pinyin26ID else { return }
+        rememberChineseLayout(id)
+        switchLayout(to: id)
+    }
     /// Where `← 返回` on a page goes back to (set by `openPage`).
     private var pageReturnLayoutID: UUID?
 
@@ -1153,6 +1249,7 @@ class ViewController: NSViewController {
     /// (pulled back on screen if the new one is bigger) and is rebuilt.
     func switchLayout(to id: UUID) {
         layout = layoutStore.layout(id: id)
+        rememberChineseLayout(layout.id)
         // Standard too, by id: a missing id means settings from before layouts.
         settings.activeLayoutID = layout.id
         settingsStore.save(settings)
@@ -1160,13 +1257,14 @@ class ViewController: NSViewController {
     }
 
     func switchToNextLayout() {
-        // 平板式的中/英切换：九宫格 ↔ 26 键直接互切，不经过其它布局。
-        if isNineKeyLayout {
+        // 平板式的中/英切换：中文拼音键盘（九宫格或 26 键拼音）⇄ 26 键英文，
+        // 中/英再切回来时的中文键盘就是上次选的那一种。
+        if isChineseSideLayout {
             switchLayout(to: KeyboardLayout.standardMultilingualID)
             return
         }
         if isQwertyPairLayout {
-            switchLayout(to: KeyboardLayout.nineKeyID)
+            switchLayout(to: currentChineseLayoutID)
             return
         }
         switchLayout(to: KeyboardLayout.next(after: layout.id, in: layoutStore.loadAll()).id)
@@ -1220,9 +1318,9 @@ class ViewController: NSViewController {
         window.setFrame(frame, display: true)
         // Another layout's keys start on their first icon.
         flippedKeys = []
-        // A half-typed 九宫格 code does not follow to another layout.
-        resetNineKeyInput()
-        if isNineKeyLayout { InputSourceSwitcher.selectEnglishLayout() }
+        // A half-typed code does not follow to another layout.
+        resetComposingInput()
+        if isChineseSideLayout { InputSourceSwitcher.selectEnglishLayout() }
         // A one-shot ⇧ or ⌘ armed on the old keys would act, unlit, on the new.
         clearOneShotModifiers()
         // The suggestion bar took its font from the old keys' height.
@@ -1574,6 +1672,8 @@ class ViewController: NSViewController {
                 width: size.width,
                 height: customStatusBarHeight
             ))
+            statusBar.setChineseLayout(isChineseSideLayout ? layout.id : currentChineseLayoutID)
+            statusBar.onSelectChineseLayout = { [weak self] id in self?.chooseChineseLayout(id) }
             view.addSubview(statusBar)
         }
 
@@ -1730,9 +1830,10 @@ class ViewController: NSViewController {
         }
         if let button = sender as? KeyButton { flipFace(button) }
 
-        // The 九宫格 layout types Chinese itself: digits build a pinyin code
-        // and the candidate balloon picks the word.
+        // The 九宫格 and 26-key pinyin layouts type Chinese themselves: key
+        // sequences build pinyin and the candidate balloon picks the word.
         if isNineKeyLayout, handleNineKey(key) { return }
+        if isPinyin26Layout, handlePinyinKey(key) { return }
 
         // Taken here, before any key returns early: AppSwitcher, Hi, Translate
         // and the rest may move the caret or the focus, and then the space is
@@ -1848,15 +1949,15 @@ class ViewController: NSViewController {
         }
 
         if key == "LangSwitch" {
-            // 平板式的中/英切换：九宫格（及符号/123 页）⇄ 26 键英文，窗口大小
-            // 不变。其它布局保留原来的系统输入源切换。
+            // 平板式的中/英切换：当前中文拼音键盘（九宫格或 26 键拼音，及符号/123 页）
+            // ⇄ 26 键英文，窗口大小不变；切回中文时回到上次选的中文键盘。
             if isChineseSideLayout {
                 InputSourceSwitcher.selectEnglishLayout()
                 switchLayout(to: KeyboardLayout.standardMultilingualID)
                 return true
             }
             if isQwertyPairLayout {
-                switchLayout(to: KeyboardLayout.nineKeyID)
+                switchLayout(to: currentChineseLayoutID)
                 return true
             }
             InputSourceSwitcher.selectNext()
@@ -1875,7 +1976,7 @@ class ViewController: NSViewController {
         }
 
         // 重输：清空还没上屏的拼音与候选栏（九宫格上由 handleNineKey 先接走）。
-        if key == Command.clearComposing.rawValue { resetNineKeyInput(); return true }
+        if key == Command.clearComposing.rawValue { resetComposingInput(); return true }
         // 123 页的 😊：在候选条位置弹一排 emoji，点一下直接上屏。
         if key == Command.emoji.rawValue { showEmojiStrip(); return true }
 
@@ -2310,7 +2411,8 @@ class ViewController: NSViewController {
 
     private func refreshNineKeyCandidates() {
         let offer = nineKeySession.offer()
-        guard !offer.isEmpty else {
+        let caption = settings.t9ShowsPinyin ? offer.pinyin : ""
+        guard !offer.candidates.isEmpty || !caption.isEmpty else {
             t9CandidateMode = false
             hideSuggestions()
             return
@@ -2319,7 +2421,7 @@ class ViewController: NSViewController {
         // `greetings: true` draws the candidates bright whole — there is no
         // typed prefix inside a candidate here, what was typed is digits.
         showBalloon(offer.candidates.map(\.text), prefixLength: 0, greetings: true,
-                    caption: settings.t9ShowsPinyin ? offer.pinyin : "")
+                    caption: caption)
     }
 
     /// Insert a candidate picked on the 九宫格 strip.
@@ -2334,15 +2436,78 @@ class ViewController: NSViewController {
         hideSuggestions()
     }
 
-    private func resetNineKeyInput() {
+    /// Handles a key of the 26-key pinyin layout. Returns true when consumed;
+    /// false lets the normal path send it (Return, space when idle, layout
+    /// keys and so on).
+    private func handlePinyinKey(_ key: String) -> Bool {
+        let session = pinyinSession
+        let wasComposing = session.isComposing
+        let pinyinKey: PinyinKey
+        if key.count == 1, let ch = key.lowercased().first, ch >= "a", ch <= "z" {
+            pinyinKey = .letter(ch)
+        } else {
+            switch key {
+            case "Space": pinyinKey = .space
+            case "Backspace": pinyinKey = .backspace
+            case Command.clearComposing.rawValue: pinyinKey = .clear
+            case "Return": pinyinKey = .commitAndPass
+            case "，", "。", "？", ".", ",", "?":
+                pinyinKey = .commitThen(key)
+            default:
+                // Arrows move inside the candidate strip. Any other key (123,
+                // 符号, 中/英, Shift …) is simply passed through — it must not
+                // commit the half-typed pinyin as a side effect.
+                if wasComposing, handleSuggestionKey(key) { return true }
+                return false
+            }
+        }
+
+        // Keep the system on ABC while composing so the Unicode candidate
+        // string is not swallowed by a composing system IME.
+        if case .letter = pinyinKey, !wasComposing, InputSourceSwitcher.isComposingInputMethod() {
+            InputSourceSwitcher.selectEnglishLayout()
+        }
+
+        let outcome = session.handle(pinyinKey)
+        refreshPinyinCandidates()
+        return outcome == .handled
+    }
+
+    private func refreshPinyinCandidates() {
+        let offer = pinyinSession.offer()
+        let caption = settings.t9ShowsPinyin ? offer.pinyin : ""
+        guard !offer.candidates.isEmpty || !caption.isEmpty else {
+            pinyinCandidateMode = false
+            hideSuggestions()
+            return
+        }
+        pinyinCandidateMode = true
+        showBalloon(offer.candidates.map(\.text), prefixLength: 0, greetings: true,
+                    caption: caption)
+    }
+
+    /// Insert a candidate picked on the 26-key pinyin strip.
+    private func insertPinyinText(_ text: String) {
+        guard let candidate = pinyinSession.offer().candidates.first(where: { $0.text == text }) else {
+            return
+        }
+        pinyinSession.pick(candidate)
+        pinyinCandidateMode = false
+        hideSuggestions()
+    }
+
+    private func resetComposingInput() {
         if nineKeySession.isComposing { nineKeySession.handle(.clear) }
+        if pinyinSession.isComposing { pinyinSession.handle(.clear) }
         t9CandidateMode = false
+        pinyinCandidateMode = false
         hideSuggestions()
     }
 
     private func refreshSuggestions() {
-        // The 九宫格 layout shows its own candidates; no English word balloon.
-        if isNineKeyLayout { return }
+        // The two Chinese pinyin layouts show their own candidates; no English
+        // word balloon.
+        if isNineKeyLayout || isPinyin26Layout { return }
         // Nor on the 符号 / 123 pages — what is shown there (the 😊 strip) goes
         // once a key types.
         if isPageLayout { hideSuggestions(); return }
@@ -2441,7 +2606,10 @@ class ViewController: NSViewController {
         currentSuggestions = items
         balloonIsGreetings = greetings
         balloonPrefixLength = prefixLength
-        guard !items.isEmpty, let keyboard = view.window else { hideSuggestions(); return }
+        guard (!items.isEmpty || !caption.isEmpty), let keyboard = view.window else {
+            hideSuggestions()
+            return
+        }
         let panel = ensureSuggestionPanel()
         let size = NSSize(width: keyboard.frame.width, height: suggestionRowHeight)
         let dockedAbove = positionSuggestionPanel(panel, relativeTo: keyboard, size: size)
@@ -2488,6 +2656,8 @@ class ViewController: NSViewController {
     private func balloonSelected(_ item: String) {
         if t9CandidateMode {
             insertNineKeyText(item)
+        } else if pinyinCandidateMode {
+            insertPinyinText(item)
         } else if balloonIsGreetings {
             KeySender.sendText(item)
             textTracker.reset()
@@ -2653,7 +2823,7 @@ class ViewController: NSViewController {
         // 九宫格 and its pages keep their 中/英 label, and the compact 26-key
         // pair its own 中/英: they switch the keyboard 中 ⇄ 英, not the system
         // input source.
-        guard !isNineKeyLayout, !isPageLayout, !isQwertyPairLayout else { return }
+        guard !isNineKeyLayout, !isPinyin26Layout, !isPageLayout, !isQwertyPairLayout else { return }
         let source = InputSourceSwitcher.currentSource()
         for button in langSwitchButtons {
             // The glyph is replaced rather than the button's image or title:
@@ -2705,17 +2875,17 @@ class ViewController: NSViewController {
         updateLangFlag()
         relabelForCurrentLayout()
         textTracker.reset()
-        // The 九宫格 switches the system input source itself, and that posts a
-        // notification which lands here a moment later — while its own
-        // candidates are up. They belong to the digits typed, not to the
-        // source, so they stay.
-        if !t9CandidateMode { hideSuggestions() }
+        // The Chinese pinyin layouts switch the system input source itself,
+        // and that posts a notification which lands here a moment later —
+        // while their own candidates are up. They belong to the digits/letters
+        // typed, not to the source, so they stay.
+        if !t9CandidateMode && !pinyinCandidateMode { hideSuggestions() }
     }
 
     /// Relabel character keys to match the active keyboard layout (language).
     private func relabelForCurrentLayout() {
-        // The 九宫格 keys carry their own faces (2 ABC …) — nothing to translate.
-        guard !isNineKeyLayout else { return }
+        // The 九宫格 / 26-key pinyin keys carry their own faces — nothing to translate.
+        guard !isNineKeyLayout, !isPinyin26Layout else { return }
         let source = InputSourceSwitcher.currentSource()
         for (button, code) in characterButtons {
             guard let base = InputSourceSwitcher.character(forKeyCode: code, shift: false, from: source),

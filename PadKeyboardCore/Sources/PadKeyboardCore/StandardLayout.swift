@@ -26,6 +26,9 @@ extension KeyboardLayout {
     /// The 九宫格 (T9) layout: phone-style digits that type Chinese through
     /// `T9Engine`, driven by the keyboard itself rather than the system IME.
     public static let nineKeyID = UUID(uuidString: "00000000-0000-0000-0000-000000009A9E")!
+    /// The 26-key pinyin layout: qwerty letters that compose pinyin through
+    /// `PinyinSession` and the same dictionary the 九宫格 uses.
+    public static let pinyin26ID = UUID(uuidString: "00000000-0000-0000-0000-000000026026")!
     /// The symbols page the 九宫格 and the 123 page open (`Command.symbolPage`).
     public static let symbolKeyID = UUID(uuidString: "00000000-0000-0000-0000-0000000A5B01")!
     /// The 123 page the 九宫格 and the symbols page open (`Command.numberPage`).
@@ -35,7 +38,7 @@ extension KeyboardLayout {
     public static let accessibilityKeyboardID = UUID(uuidString: "00000000-0000-0000-0000-0000000ACCE5")!
     public static let builtIns: [KeyboardLayout] = [standard, standardMultilingual, extended,
                                                     accessibilityKeyboard(id: accessibilityKeyboardID), nineKey,
-                                                    symbolKey, numberPage]
+                                                    pinyin26, symbolKey, numberPage]
 
     public var isBuiltIn: Bool { KeyboardLayout.builtIns.contains { $0.id == id } }
 
@@ -69,7 +72,18 @@ extension KeyboardLayout {
     /// row, and a bottom row of 123, the punctuation a chat is made of
     /// (， . , ?), Space, 中/英 and the green 搜索. Same geometry as the 九宫格,
     /// so the window keeps its size when 中/英 switches between the two.
-    public static let standardMultilingual: KeyboardLayout = {
+    /// This one is the English side of that pair; `pinyin26` has the same
+    /// keys under its own id and feeds them to `PinyinSession` instead.
+    public static let standardMultilingual: KeyboardLayout =
+        compactQwerty(id: standardMultilingualID, name: "Standard Multilingual")
+
+    /// The 26-key pinyin layout: the same compact qwerty as the 九宫格's
+    /// English pair, but every letter key composes pinyin and the candidate
+    /// strip picks the Chinese word.
+    public static let pinyin26: KeyboardLayout =
+        compactQwerty(id: pinyin26ID, name: "26键拼音")
+
+    private static func compactQwerty(id: UUID, name: String) -> KeyboardLayout {
         func letter(_ id: String) -> KeySpec {
             KeySpec(.character(id), label: id.lowercased(), fontScale: 0.78)
         }
@@ -100,9 +114,9 @@ extension KeyboardLayout {
             KeySpec(.command(.languageSwitch), label: "中英", width: 1.15, fontScale: 0.56),
             KeySpec(.key(.returnKey), label: "搜索", width: 2.2, fontScale: 0.72, colored: true),
         ]
-        return KeyboardLayout(id: standardMultilingualID, name: "Standard Multilingual",
+        return KeyboardLayout(id: id, name: name,
                               rows: [top, home, bottom, last], geometry: compactGeometry)
-    }()
+    }
 
     /// The 符号 page: three rows of symbols and a bottom row that goes back
     /// (green ← 返回), to the 123 page, Space, 中/英 and Return. The symbols

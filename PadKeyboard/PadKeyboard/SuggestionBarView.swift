@@ -174,7 +174,7 @@ final class SuggestionBarView: NSView {
     // MARK: - Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        guard !titles.isEmpty else { return }
+        guard !titles.isEmpty || !caption.isEmpty else { return }
         let pillHeight = max(0, bounds.height - 6)
         let pillRadius = min(6, pillHeight / 2)
         if !caption.isEmpty {

@@ -126,20 +126,35 @@ public final class T9Engine {
     /// opening it. Parallel to `keys`.
     private let keyCeilings: [Int]
     private let byDigits: [String: [(text: String, weight: Int, pinyin: String)]]
+    /// The most common spelling for each single-syllable digit code, learned
+    /// from the one-character entries while loading. It turns any run of
+    /// digits — even one that is not a dictionary word — into a readable
+    /// pinyin string for the candidate strip's caption.
+    private let syllableSpelling: [String: (pinyin: String, weight: Int)]
+    /// Longest single-syllable code in `syllableSpelling`.
+    private let maxSyllableLength: Int
     /// Maximal dictionary key length, for the sentence segmenter's reach.
     private let maxKeyLength: Int
 
     /// Loads a dictionary written as `digits<TAB>word<TAB>weight[<TAB>pinyin]`.
     public init(dictionary text: String) {
         var map: [String: [(text: String, weight: Int, pinyin: String)]] = [:]
+        var syllables: [String: (pinyin: String, weight: Int)] = [:]
         var longest = 0
         for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
             let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
             guard parts.count >= 3, let weight = Int(parts[2]) else { continue }
             let key = String(parts[0])
+            let word = String(parts[1])
             let pinyin = parts.count >= 4 ? String(parts[3]) : ""
-            map[key, default: []].append((text: String(parts[1]), weight: weight, pinyin: pinyin))
+            map[key, default: []].append((text: word, weight: weight, pinyin: pinyin))
             if key.count > longest { longest = key.count }
+            if word.count == 1, !pinyin.isEmpty, !pinyin.contains(" "),
+               pinyin.allSatisfy({ $0 >= "a" && $0 <= "z" }),
+               let digitCode = Self.digits(forPinyin: pinyin),
+               weight > (syllables[digitCode]?.weight ?? -1) {
+                syllables[digitCode] = (pinyin, weight)
+            }
         }
         for key in map.keys {
             map[key]?.sort { $0.weight != $1.weight ? $0.weight > $1.weight : $0.text < $1.text }
@@ -147,6 +162,8 @@ public final class T9Engine {
         byDigits = map
         keys = map.keys.sorted()
         keyCeilings = keys.map { map[$0]?.first?.weight ?? 0 }
+        syllableSpelling = syllables
+        maxSyllableLength = syllables.keys.map(\.count).max() ?? 0
         maxKeyLength = longest
     }
 
@@ -166,9 +183,86 @@ public final class T9Engine {
     /// Whether `digits` is a whole word in the dictionary.
     public func hasWholeWord(_ digits: String) -> Bool { byDigits[digits] != nil }
 
-    /// The pinyin of the best whole-word match for `digits`, or nil.
+    /// The pinyin of the best whole-word match for `digits`, or — when the
+    /// digits are not a dictionary word — the best reading cut out of the
+    /// syllable table. Always non-nil for a non-empty run of 2…9 digits, so
+    /// the candidate strip can show what is being typed even for a typo.
     public func pinyin(forDigits digits: String) -> String? {
-        byDigits[digits]?.first?.pinyin
+        guard !digits.isEmpty, digits.allSatisfy({ $0 >= "2" && $0 <= "9" }) else { return nil }
+        if let whole = byDigits[digits]?.first?.pinyin, !whole.isEmpty { return whole }
+        let chars = Array(digits)
+        let n = chars.count
+        var best = [Int](repeating: Int.min, count: n + 1)
+        var step = [(length: Int, text: String, isSyllable: Bool)?](repeating: nil, count: n + 1)
+        best[0] = 0
+        for start in 0..<n where best[start] != Int.min {
+            // Anything that cannot be read as a syllable still gets a letter,
+            // so no run of digits is ever left without a pinyin line.
+            let rawScore = best[start] + 1
+            if rawScore > best[start + 1] {
+                best[start + 1] = rawScore
+                step[start + 1] = (1, String(Self.rawLetter(for: chars[start])), false)
+            }
+            let reach = min(maxSyllableLength, n - start)
+            guard reach >= 1 else { continue }
+            for length in 1...reach {
+                let key = String(chars[start..<(start + length)])
+                guard let syllable = syllableSpelling[key] else { continue }
+                // Longer syllables win over several short ones (hao over ha+o);
+                // weight breaks ties between spellings sharing the same digit code.
+                let score = best[start] + length * length * 1_000_000 + syllable.weight
+                let end = start + length
+                if score > best[end] {
+                    best[end] = score
+                    step[end] = (length, syllable.pinyin, true)
+                }
+            }
+        }
+        guard best[n] != Int.min else { return nil }
+        var pieces: [(text: String, isSyllable: Bool)] = []
+        var at = n
+        while at > 0, let s = step[at] {
+            pieces.append((s.text, s.isSyllable))
+            at -= s.length
+        }
+        pieces.reverse()
+        if pieces.allSatisfy({ !$0.isSyllable }) { return pieces.map(\.text).joined() }
+        return pieces.map(\.text).joined(separator: " ")
+    }
+
+    private static func rawLetter(for digit: Character) -> Character {
+        switch digit {
+        case "2": return "a"
+        case "3": return "d"
+        case "4": return "g"
+        case "5": return "j"
+        case "6": return "m"
+        case "7": return "p"
+        case "8": return "t"
+        default: return "w"
+        }
+    }
+
+    /// Candidates for a run of 26-key pinyin letters. The digits of the
+    /// letters narrow the dictionary to the same keypad range the 九宫格 uses,
+    /// then each entry's pinyin is checked against the letters actually typed
+    /// — exact spelling first, then longer words that start with it.
+    public func candidates(forPinyin letters: String, limit: Int = 24,
+                           boost: [String: Int] = [:]) -> [T9Candidate] {
+        let typed = letters.lowercased()
+        guard !typed.isEmpty, typed.allSatisfy({ $0 >= "a" && $0 <= "z" }),
+              let digits = Self.digits(forPinyin: typed) else { return [] }
+        let broad = ranked(digits, limit: max(limit * 8, 256), penalty: 0, boost: boost,
+                           keyExpansion: 128, perKeyEntries: 24)
+        var exact: [T9Candidate] = []
+        var prefix: [T9Candidate] = []
+        for candidate in broad {
+            let spelling = candidate.pinyin.replacingOccurrences(of: " ", with: "").lowercased()
+            guard !spelling.isEmpty else { continue }
+            if spelling == typed { exact.append(candidate) }
+            else if spelling.hasPrefix(typed) { prefix.append(candidate) }
+        }
+        return Self.dedupe(exact + prefix, limit: limit)
     }
 
     /// Index of the first key that is not before `digits` — the start of its
@@ -223,11 +317,13 @@ public final class T9Engine {
     /// every keystroke slow. The first pass only reads each key's ceiling (kept
     /// alongside the sorted keys, so it costs one array lookup per key) and
     /// keeps the best few; the second opens those and nothing else.
-    private func ranked(_ digits: String, limit: Int, penalty: Int, boost: [String: Int]) -> [T9Candidate] {
+    private func ranked(_ digits: String, limit: Int, penalty: Int, boost: [String: Int],
+                        keyExpansion: Int = T9Engine.keyExpansionLimit,
+                        perKeyEntries: Int = T9Engine.perKeyLimit) -> [T9Candidate] {
         var i = lowerBound(digits)
         guard i < keys.count, keys[i].hasPrefix(digits) else { return [] }
         let typed = digits.count
-        let width = Self.keyExpansionLimit
+        let width = keyExpansion
 
         // The best keys seen so far, worst first, so the worst is the one to
         // replace. Most keys never reach it: their ceiling is below the worst.
@@ -251,7 +347,7 @@ public final class T9Engine {
         var found: [T9Candidate] = []
         for (_, key) in best {
             let keyLength = key.count
-            for entry in (byDigits[key] ?? []).prefix(Self.perKeyLimit) {
+            for entry in (byDigits[key] ?? []).prefix(perKeyEntries) {
                 found.append(T9Candidate(
                     text: entry.text, digits: key,
                     weight: Self.score(entry.weight, keyLength: keyLength, typed: typed)
@@ -411,6 +507,20 @@ public final class T9Engine {
                          pinyin: words.map(\.pinyin).joined(separator: " "),
                          words: words,
                          isComplete: complete)]
+    }
+
+    /// The same sentence reading, but only when its pinyin matches the
+    /// letters typed on the 26-key layout (exact, or the last word is still
+    /// being typed). Digits alone cannot tell 你好 from 米好; the letters can.
+    public func sentences(forPinyin letters: String, limit: Int = 3,
+                          boost: [String: Int] = [:]) -> [Sentence] {
+        let typed = letters.lowercased()
+        guard !typed.isEmpty, typed.allSatisfy({ $0 >= "a" && $0 <= "z" }),
+              let digits = Self.digits(forPinyin: typed) else { return [] }
+        return sentences(for: digits, limit: limit, boost: boost).filter { sentence in
+            let spelling = sentence.pinyin.replacingOccurrences(of: " ", with: "").lowercased()
+            return spelling == typed || spelling.hasPrefix(typed)
+        }
     }
 
     private func firstKey(withPrefix prefix: String) -> String? {

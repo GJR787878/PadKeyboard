@@ -415,6 +415,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSMenuItem(title: "布局", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         guard let vc = keyboardViewController() else { item.submenu = sub; return item }
+        // 中文拼音键盘：九键拼音与 26 键拼音，和系统输入源/五笔等布局分开选。
+        let chinese = NSMenuItem(title: "中文拼音键盘", action: nil, keyEquivalent: "")
+        let chineseSub = NSMenu()
+        for (id, title) in [(KeyboardLayout.nineKeyID, "9键拼音（九宫格）"),
+                            (KeyboardLayout.pinyin26ID, "26键拼音")] {
+            let entry = NSMenuItem(title: title, action: #selector(chooseChineseLayout(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = id
+            entry.state = id == vc.currentChineseLayoutID ? .on : .off
+            chineseSub.addItem(entry)
+        }
+        chinese.submenu = chineseSub
+        sub.addItem(chinese)
+        sub.addItem(.separator())
         for layout in vc.layoutStore.loadAll() {
             let entry = NSMenuItem(title: layout.name, action: #selector(chooseLayout(_:)), keyEquivalent: "")
             entry.target = self
@@ -438,6 +452,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func chooseLayout(_ item: NSMenuItem) {
         if let id = item.representedObject as? UUID { keyboardViewController()?.switchLayout(to: id) }
+    }
+
+    @objc private func chooseChineseLayout(_ item: NSMenuItem) {
+        if let id = item.representedObject as? UUID { keyboardViewController()?.chooseChineseLayout(id) }
     }
 
     /// The layout editor, opened on the layout on screen. One window: asked
