@@ -312,7 +312,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         about.view = makeAboutView()
 
         let nineKey = NSTabViewItem(identifier: "nineKey")
-        nineKey.label = "九宫格"
+        nineKey.label = "拼音输入"
         nineKey.view = makeNineKeyView()
 
         // Each pane was laid out for a 340-point window, with positions measured
@@ -365,7 +365,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .setting("候选词数量", limitRow),
             .note("候选栏可以左右滑动，数量多时不必翻页。"),
             .wide(pinyinCheck),
-            .note("候选栏左侧显示已输入数字对应的拼音，打错时能看出来。"),
+            .note("候选栏左侧显示正在输入的拼音：9 键显示数字对应的拼音，26 键显示输入的字母串，打错时能看出来。"),
             .wide(limitCheck),
             .note("连续输入多个字的拼音时，候选栏先给出整句，再给出单个词。"
                   + "关闭后只能一个词一个词地选。"),
@@ -654,6 +654,9 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         appHiddenView = text
 
         return pane([
+            .note("从键盘顶栏左上角的「应用切换」图标（四个小方块）打开运行中的应用面板；"
+                  + "完整键盘布局里的应用切换键也能打开它。"),
+            .gap,
             .setting("图标大小", iconRow),
             .setting("图标间距", spacingRow),
             .setting("边缘留白", edgeRow),
@@ -665,6 +668,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .setting("描边距离", gapRow),
             .note("白色描边标记当前指向的图标，0 表示不画描边。"),
             .wide(zoomBox),
+            .note("放大效果需要鼠标指针悬停在图标上；只用触屏点按时不会触发。"),
             .gap,
             .tall("从不显示的应用", scroll),
             .note("每行一个应用名称。"),
@@ -766,7 +770,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         let ver = NSTextField(labelWithString: "版本 \(version)" + (build.isEmpty ? "" : "（\(build)）"))
         ver.textColor = .secondaryLabelColor
 
-        let desc = NSTextField(labelWithString: "悬浮屏幕键盘 · 九宫格中文输入 · 最初基于 AllyKeyboard（MIT，© Oleg Tishkin）")
+        let desc = NSTextField(labelWithString: "悬浮屏幕键盘 · 九宫格 / 26 键拼音中文输入 · 最初基于 AllyKeyboard（MIT，© Oleg Tishkin）")
         desc.textColor = .secondaryLabelColor
 
         let link = NSButton(title: "在 GitHub 上查看", target: self, action: #selector(openRepo))
@@ -854,6 +858,7 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .note("焦点进入文本框时自动升起键盘，离开时自动收起——像平板上的悬浮键盘。"
                   + "覆盖普通输入框、搜索框、下拉框、对话框和密码框，每半秒复查一次焦点，"
                   + "弹窗里也能自动弹出。需要辅助功能权限。"),
+            .note("「开机自动启动」和「启动后收起」在下次启动 PadKeyboard 时生效。"),
             .gap,
             .setting("截图", captureCheck),
             .note("键盘照常显示，但不会出现在截图、录屏和屏幕共享里。关闭后即可截下键盘。"),
@@ -862,9 +867,11 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
             .setting("无操作多久后", stepperRow(field: idleMinutesField, unit: "分钟",
                                                   minus: #selector(idleMinutesMinus),
                                                   plus: #selector(idleMinutesPlus))),
-            .note("鼠标这么久不动后，键盘和悬浮按钮会变淡到几乎看不见；动一下鼠标立刻恢复。"),
+            .note("这么久不操作后，键盘和悬浮按钮会变淡到几乎看不见；"
+                  + "动一下鼠标、点一下或触摸键盘、滚动页面都会立刻恢复。"),
             .wide(videoCheck),
-            .note("全屏播放视频时，键盘和悬浮按钮会变淡；指向它们会恢复，30 秒后再次变淡。"),
+            .note("全屏播放视频时，键盘和悬浮按钮会变淡；把鼠标移到键盘上、或点一下 / 触摸键盘会恢复，"
+                  + "离开后 30 秒再次变淡。"),
             .gap,
             .setting("键盘大小", stepperRow(field: percentField, unit: "%",
                                                  minus: #selector(minusTapped),
@@ -1144,7 +1151,13 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
     }
 
     @objc private func loginToggled(_ sender: NSButton) {
-        LoginItem.setEnabled(sender.state == .on)
+        let wanted = sender.state == .on
+        if !LoginItem.setEnabled(wanted) {
+            // The system refused (for example a moved or unsigned copy): do
+            // not leave a check mark that says something was turned on.
+            sender.state = LoginItem.isEnabled ? .on : .off
+            NSSound.beep()
+        }
     }
 
     @objc private func hideFromCaptureToggled(_ sender: NSButton) {
@@ -1272,7 +1285,39 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
 
     func present() {
         window?.center()
+        positionClearOfKeyboard()
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The settings window is ordinary-level while the keyboard sits in the
+    /// accessibility level above everything. Centred on a 1060-point tablet
+    /// screen the keyboard covers the right edge of the panes, so slide the
+    /// window beside the keyboard when there is room.
+    private func positionClearOfKeyboard() {
+        guard let w = window,
+              let panel = NSApp.windows.first(where: { $0 is KeyboardPanel }),
+              panel.isVisible else { return }
+        let screen = panel.screen ?? w.screen ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let keyboard = panel.frame
+        var frame = w.frame
+        frame.origin.x = visible.midX - frame.width / 2
+        frame.origin.y = visible.midY - frame.height / 2
+        if frame.intersects(keyboard) {
+            let gap: CGFloat = 8
+            if keyboard.minX - gap - frame.width >= visible.minX {
+                frame.origin.x = keyboard.minX - gap - frame.width
+            } else if keyboard.maxX + gap + frame.width <= visible.maxX {
+                frame.origin.x = keyboard.maxX + gap
+            } else if keyboard.minY - gap - frame.height >= visible.minY {
+                frame.origin.y = keyboard.minY - gap - frame.height
+            } else if keyboard.maxY + gap + frame.height <= visible.maxY {
+                frame.origin.y = keyboard.maxY + gap
+            }
+        }
+        frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+        w.setFrame(frame, display: true)
     }
 }

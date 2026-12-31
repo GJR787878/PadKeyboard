@@ -80,11 +80,16 @@ final class CustomStatusBar: NSView {
     private let settingsBtn = PointerButton()
     private let nineLayoutBtn = NSButton()
     private let pinyinLayoutBtn = NSButton()
+    /// Opens the running-applications panel; the compact 九宫格 / 26-key
+    /// layouts have no room for the dedicated key the full layout carries.
+    private let appSwitcherBtn = PointerButton()
     private let minimizeBtn = PointerButton()
     /// Chosen from the top bar: the 九宫格 or the 26-key pinyin keyboard.
     var onSelectChineseLayout: ((UUID) -> Void)?
     /// Open the settings window from the keyboard's own top-left gear.
     var onOpenSettings: (() -> Void)?
+    /// Open / close the running-applications panel from the top bar.
+    var onOpenAppSwitcher: (() -> Void)?
     /// Shown while the app is not yet allowed under Accessibility — the keys
     /// would light up but type nothing. Tapping it opens the exact pane of
     /// System Settings where the switch is.
@@ -105,6 +110,7 @@ final class CustomStatusBar: NSView {
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
         setupSettingsButton()
         setupChineseLayoutButtons()
+        setupAppSwitcherButton()
         setupMinimizeButton()
         setupPermissionButton()
         touchDragger = TouchWindowDragger(view: self)
@@ -126,6 +132,10 @@ final class CustomStatusBar: NSView {
             pinyinLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             pinyinLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
             pinyinLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 36),
+            appSwitcherBtn.leadingAnchor.constraint(equalTo: pinyinLayoutBtn.trailingAnchor, constant: 6),
+            appSwitcherBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
+            appSwitcherBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
+            appSwitcherBtn.widthAnchor.constraint(equalTo: appSwitcherBtn.heightAnchor),
             minimizeBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.5),
             minimizeBtn.widthAnchor.constraint(equalTo: minimizeBtn.heightAnchor, multiplier: 3),
             minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -154,6 +164,24 @@ final class CustomStatusBar: NSView {
     }
 
     @objc private func settingsTapped() { onOpenSettings?() }
+
+    private func setupAppSwitcherButton() {
+        appSwitcherBtn.translatesAutoresizingMaskIntoConstraints = false
+        appSwitcherBtn.isBordered = false
+        appSwitcherBtn.imagePosition = .imageOnly
+        if let image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "应用切换") {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            appSwitcherBtn.image = image.withSymbolConfiguration(cfg)
+        }
+        appSwitcherBtn.contentTintColor = NSColor(white: 1.0, alpha: 1.0)
+        appSwitcherBtn.target = self
+        appSwitcherBtn.action = #selector(appSwitcherTapped)
+        appSwitcherBtn.toolTip = "应用切换"
+        appSwitcherBtn.setAccessibilityLabel("应用切换")
+        addSubview(appSwitcherBtn)
+    }
+
+    @objc private func appSwitcherTapped() { onOpenAppSwitcher?() }
 
     private func setupChineseLayoutButtons() {
         for (button, title, action) in [
@@ -707,9 +735,31 @@ class ViewController: NSViewController {
         settings.sizePercent = percent
         settingsStore.save(settings)
         scale = CGFloat(settings.scale)
-        guard windowConfigured, let window = view.window else { return }
-        window.setContentSize(keyboardSize)
+        guard windowConfigured, view.window != nil else { return }
+        resizeContentKeepingTopLeft(keyboardSize)
         buildKeyboard()
+    }
+
+    /// Resize the window content while keeping its top-left corner where it
+    /// was and pulling it back on screen. Changing the content size directly
+    /// keeps the bottom-left corner, so a keyboard near the screen edge grew
+    /// off the top or right; the stage-manager and settings paths both use
+    /// this.
+    private func resizeContentKeepingTopLeft(_ size: NSSize) {
+        guard let window = view.window else { return }
+        let old = window.frame
+        window.setContentSize(size)
+        var frame = window.frame
+        frame.origin = NSPoint(x: old.minX, y: old.maxY - frame.height)
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            if frame.width <= visible.width {
+                frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+            }
+            if frame.height <= visible.height {
+                frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+            }
+        }
+        window.setFrame(frame, display: true)
     }
 
     // MARK: - Corner resize
@@ -935,31 +985,31 @@ class ViewController: NSViewController {
     func applyT9CandidateLimit(_ limit: Int) {
         settings.t9CandidateLimit = limit
         settingsStore.save(settings)
-        refreshNineKeyCandidatesIfComposing()
+        refreshComposingCandidatesIfNeeded()
     }
 
     func applyT9OffersSentences(_ on: Bool) {
         settings.t9OffersSentences = on
         settingsStore.save(settings)
-        refreshNineKeyCandidatesIfComposing()
+        refreshComposingCandidatesIfNeeded()
     }
 
     func applyT9ShowsPinyin(_ on: Bool) {
         settings.t9ShowsPinyin = on
         settingsStore.save(settings)
-        refreshNineKeyCandidatesIfComposing()
+        refreshComposingCandidatesIfNeeded()
     }
 
     func applyT9FuzzyPinyin(_ on: Bool) {
         settings.t9FuzzyPinyin = on
         settingsStore.save(settings)
-        refreshNineKeyCandidatesIfComposing()
+        refreshComposingCandidatesIfNeeded()
     }
 
     func applyT9Traditional(_ on: Bool) {
         settings.t9Traditional = on
         settingsStore.save(settings)
-        refreshNineKeyCandidatesIfComposing()
+        refreshComposingCandidatesIfNeeded()
     }
 
     func applyT9LearnWords(_ on: Bool) {
@@ -968,10 +1018,13 @@ class ViewController: NSViewController {
     }
 
     /// Redraw the strip after an option changed, when something is composed —
-    /// so the change is seen at once, not at the next word.
-    private func refreshNineKeyCandidatesIfComposing() {
-        guard nineKeySession.isComposing else { return }
-        refreshNineKeyCandidates()
+    /// so the change is seen at once, not at the next word. Covers both the
+    /// 九宫格 session and the 26-key pinyin session: both read the same
+    /// options, and a setting changed on the 26-key layout must refresh its
+    /// strip too.
+    private func refreshComposingCandidatesIfNeeded() {
+        if nineKeySession.isComposing { refreshNineKeyCandidates() }
+        if pinyinSession.isComposing { refreshPinyinCandidates() }
     }
 
     var currentFadeDuringVideo: Bool { settings.fadeDuringVideo }
@@ -1046,7 +1099,13 @@ class ViewController: NSViewController {
     func applyShowSuggestions(_ on: Bool) {
         settings.showSuggestions = on
         settingsStore.save(settings)
-        if !on { hideSuggestions() }
+        if !on {
+            // Only the English word predictions belong to this option; the
+            // Chinese candidate strip stays up for a composing session.
+            if !t9CandidateMode && !pinyinCandidateMode { hideSuggestions() }
+        } else {
+            refreshSuggestions()
+        }
     }
 
     var currentSpaceAfterSuggestion: Bool { settings.spaceAfterSuggestion }
@@ -1104,6 +1163,7 @@ class ViewController: NSViewController {
     func applySuggestNextWord(_ on: Bool) {
         settings.suggestNextWord = on
         settingsStore.save(settings)
+        refreshSuggestions()
     }
 
     /// How many word pairs are offered now, for Settings.
@@ -1189,8 +1249,8 @@ class ViewController: NSViewController {
 
     /// Resize the window and rebuild the layout after a bar setting changes.
     private func rebuildForBarChange() {
-        guard windowConfigured, let window = view.window else { return }
-        window.setContentSize(keyboardSize)
+        guard windowConfigured, view.window != nil else { return }
+        resizeContentKeepingTopLeft(keyboardSize)
         buildKeyboard()
     }
 
@@ -1254,7 +1314,7 @@ class ViewController: NSViewController {
                 offersSentences: self.settings.t9OffersSentences,
                 fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
                 traditional: self.settings.t9Traditional,
-                learns: self.settings.t9LearnWords && self.settings.learnWords)
+                learns: self.settings.t9LearnWords)
         }
         session.lexicon = Self.t9LexiconStore.load()
         session.onLearned = { [weak self] in self?.saveNineKeyLexicon() }
@@ -1281,7 +1341,7 @@ class ViewController: NSViewController {
                 offersSentences: self.settings.t9OffersSentences,
                 fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
                 traditional: self.settings.t9Traditional,
-                learns: self.settings.t9LearnWords && self.settings.learnWords)
+                learns: self.settings.t9LearnWords)
         }
         session.lexicon = Self.t9LexiconStore.load()
         session.onLearned = { [weak self] in self?.savePinyinLexicon() }
@@ -1827,6 +1887,10 @@ class ViewController: NSViewController {
             statusBar.setChineseLayout(isChineseSideLayout ? layout.id : currentChineseLayoutID)
             statusBar.onSelectChineseLayout = { [weak self] id in self?.chooseChineseLayout(id) }
             statusBar.onOpenSettings = { (NSApp.delegate as? AppDelegate)?.openSettings() }
+            statusBar.onOpenAppSwitcher = { [weak self] in
+                guard let self else { return }
+                self.appSwitcher.toggle(settings: self.settings, scale: self.scale, over: self.view.window)
+            }
             view.addSubview(statusBar)
         }
 
