@@ -1,4 +1,6 @@
-# PadKeyboard
+# PadKeyboard 版本改动记录（历史存档）
+
+> **项目总览、当前用法、安装与开发说明请看 [README.md](README.md)。** 本文件保留逐版本的详细改动明细；AI 开发入口见 [AGENTS.md](AGENTS.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 面向平板运行 macOS 场景的悬浮屏幕键盘，主打**九宫格 T9 中文输入**与手机式悬浮布局。
 

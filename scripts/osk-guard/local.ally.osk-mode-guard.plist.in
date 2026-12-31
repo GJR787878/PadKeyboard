@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>local.ally.osk-mode-guard</string>
+    <key>ProgramArguments</key>
+    <array><string>__HOME__/Library/Application Support/AllyOSKGuard/osk-guard</string></array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <!-- 只在用户登录后的 Aqua 会话运行；登录窗口/锁屏不归它管。 -->
+    <key>LimitLoadToSessionType</key><string>Aqua</string>
+    <key>ProcessType</key><string>Background</string>
+    <key>Nice</key><integer>10</integer>
+</dict>
+</plist>

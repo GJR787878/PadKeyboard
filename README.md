@@ -1,86 +1,103 @@
 <h1 align="center">PadKeyboard</h1>
 
 <p align="center">
-  A native macOS <b>floating on-screen keyboard</b> for tablets running macOS — with a phone-style
-  T9 (九宫格) Chinese keyboard, a compact floating layout, and full touch/mouse support.
+  面向平板运行 macOS 的悬浮屏幕键盘：<b>九宫格 T9 中文输入</b>、<b>26 键拼音</b>、可拖动的手机式悬浮布局与触屏/鼠标操作。
 </p>
 
-> **中文说明见 [README.zh-CN.md](README.zh-CN.md)。** That file is the authoritative, detailed
-> documentation for the features added in this project (Chinese input, T9 keyboard, floating layouts,
-> changelog and install steps).
+> **English:** PadKeyboard is a native AppKit floating on-screen keyboard for tablets running macOS, featuring a 9-key T9 Chinese IME and a 26-key pinyin layout sharing the same lexicon. Documentation is primarily in Chinese; AI coding agents should start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-PadKeyboard started as a fork of [AllyKeyboard](https://github.com/umkasanki/ally-keyboard) (MIT,
-© Oleg Tishkin) adapted for Chinese input on macOS tablets (e.g. `yzddmr6/onepluspad-2pro-macos`).
-It has since been renamed and re-branded as its own project: its own app name, icon, Swift module
-(`PadKeyboardCore`), bundle artifacts and release pipeline. The original copyright and license apply
-to the parts inherited from AllyKeyboard; see [LICENSE](LICENSE) and
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+**当前版本：v2.8**（Release 提供 `PadKeyboard-<版本>.dmg` / `.zip`）。本项目最初是 [AllyKeyboard](https://github.com/umkasanki/ally-keyboard)（MIT，© Oleg Tishkin）的中文改版，现已独立为 **PadKeyboard**，但保留原项目版权、许可与致谢，见 [LICENSE](LICENSE) 与 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-## Highlights
+> **给其他 AI / 新贡献者：** 只看这个 README 就能了解项目；要改代码请先读 [AGENTS.md](AGENTS.md)（面向 AI 的开发约定、命令、坑点）和 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（模块与数据流详解）。
 
-- **九宫格 T9 Chinese input** — 2–9 pinyin keypad with a ~900k-entry sentence-aware lexicon
-  (from 雾凇拼音 rime-ice, tuned with SUBTLEX-CH frequencies), traditional Chinese output,
-  user word-frequency learning and fuzzy pinyin. The typed pinyin string is always shown in the
-  candidate strip, even for incomplete or nonsensical input.
-- **26-key pinyin (v2.8)** — built-in 26-key pinyin layout sharing the same lexicon and learned
-  words; switch between 9-key and 26-key pinyin from the top bar, the Layout menu or Settings.
-- **Phone-style floating keyboard** — compact floating panel shared by the 9-key, 26-key,
-  symbol and 123 layouts; horizontal candidate bar; emoji picker; retype and search keys.
-- **Built for touch on tablets** — direct-touch key press and drag support, floating launcher,
-  one big collapse button, drag-to-move.
-- **Auto show on focus** — optionally pops up when a text field gains focus (Accessibility API +
-  focus polling), with a whitelist/blacklist to avoid unwanted pop-ups.
-- **Full Chinese UI** — settings window, menu bar, context menus and themes localised.
-- **Everything from AllyKeyboard** — never steals focus, sticky modifiers, suggestion balloon,
-  click-only layout editor, app switcher, translate, screenshot, media keys, login item.
+## 主要功能
 
-## Install (from Releases)
+- **九宫格拼音（T9）**：2–9 打拼音，候选栏实时给出单字、整词和 4 位起的整句；空格上屏首选、点候选上屏。词库约 90 万条（雾凇拼音 rime-ice + SUBTLEX-CH 词频），支持用户词频学习、模糊音（zh/z、ch/c、sh/s、前后鼻音等 8 组）、繁体输出与 6–48 个候选可调。
+- **26 键拼音（v2.8）**：在 26 键 QWERTY 上直接打拼音字母，复用同一套词库与用户词频；整句候选也会按实际字母过滤（不会把 `nihao` 配成 `米好`）。
+- **拼音串始终显示（v2.8）**：候选栏左侧像手机输入法一样一直显示当前输入。九宫格对任意 2–9 数字串做音节切分，切不出的数字用字母兜底；26 键拼音直接显示原始字母串；即使乱打、没有任何候选也保留拼音串。
+- **9 键 / 26 键中文键盘切换（v2.8）**：键盘顶栏「9键 / 26键」按钮、菜单栏「布局 → 中文拼音键盘」、设置「九宫格」页的「中文键盘」下拉框都可以切换；「中/英」键切到 26 键英文后，再切回来会回到上次选中的中文键盘。
+- **手机式悬浮小键盘**：九宫格、26 键拼音、26 键英文、符号页、123 页共用紧凑尺寸（约 287×244 pt），切换时窗口大小和位置不变；123 页是手机数字键盘布局，带 emoji 条。
+- **触屏与鼠标**：直接触摸（NSTouch）支持按键高亮、拖动键盘、滑动候选栏；鼠标点击、悬停、滚轮同样可用。
+- **自动弹出**：设置 → 通用 → 「点到输入框时自动弹出」默认开启，基于 Accessibility API + 0.5 秒轮询兜底，覆盖普通输入框、网页 contenteditable、系统打开/保存面板和密码框；离开输入框延迟 0.35 秒收起。
+- **从 AllyKeyboard 继承的能力**：不抢焦点、粘滞修饰键、英文单词预测、布局编辑器、应用切换器、翻译、截图、媒体键、开机自动启动、全中文界面。
+- **登录会话安全**：PadKeyboard 是用户级 `LSUIElement` 应用，不会出现在登录窗口；登录页/锁屏用系统自带键盘输入密码，进入桌面后才启动 PadKeyboard。详见下一节。
 
-1. Download `PadKeyboard-<version>.dmg` (or `.zip`) from this repository's Releases and drag
-   `PadKeyboard.app` into Applications.
-2. The build is ad-hoc / self-signed by GitHub Actions, so Gatekeeper blocks the first launch:
-   go to **System Settings → Privacy & Security → Open Anyway**, or run:
+## 安装与启动
+
+1. 从 [Releases](https://github.com/GJR787878/PadKeyboard/releases/latest) 下载 `PadKeyboard-<版本>.dmg`（或 `.zip`），把 `PadKeyboard.app` 拖进「应用程序」。
+2. 构建包是 GitHub Actions 的 ad-hoc / 自签名产物，首次打开会被 Gatekeeper 拦截：到 **系统设置 → 隐私与安全性** 底部点 **仍要打开**；或执行：
    ```sh
    sudo xattr -dr com.apple.quarantine /Applications/PadKeyboard.app
    open /Applications/PadKeyboard.app
    ```
-3. Enable **PadKeyboard** in System Settings → Privacy & Security → Accessibility, then restart it.
-4. Menu-bar icon: left click shows/hides the keyboard, right click opens the menu.
+3. 在 **系统设置 → 隐私与安全性 → 辅助功能** 勾选 **PadKeyboard**，然后重启 App（macOS 27.3+ 的开关在「系统与 App 保护覆盖」里）。
+4. 菜单栏出现键盘图标：左键显示/隐藏键盘，右键打开菜单（设置、布局切换等）。
+5. 需要登录后自动启动：设置 → 通用 → 勾选 **开机自动启动（启动时隐藏键盘）**（通过 `SMAppService.mainApp` 注册登录项）。
 
-**Upgrading from AllyKeyboard:** the bundle ID is unchanged (`com.gjr787878.padkeyboard`), so the
-new app replaces the old one in place. On first launch PadKeyboard automatically migrates
-`~/Library/Application Support/AllyKeyboard` (custom layouts, learned words, phrases) to
-`~/Library/Application Support/PadKeyboard`.
+### 登录窗口与「进入系统后才启用」机制
 
-## Build
+这套机制由 **两层** 组成，代码都在本仓库：
 
-Requires macOS 26+ and Xcode (GitHub Actions `macos-latest` works):
+| 阶段 | 键盘 | 行为 |
+|---|---|---|
+| 登录窗口 / 锁屏 | 系统自带 `ErhaiTouchKeyboard` | 保持 `ALWAYS` 模式，正常弹出输入开机/锁屏密码；PadKeyboard 不参与 |
+| 进入桌面后 | **PadKeyboard** | 用户级应用，登录会话中启动并默认隐藏，点输入框自动弹出 |
+| 进入桌面后（自带白键盘） | `scripts/osk-guard` | 用户级 LaunchAgent（`LimitLoadToSessionType=Aqua`），只在登录后运行，把 Erhai 键盘的 `AUTO(1)` 固定改回 `MANUAL(0)`，白键盘不再自动弹；`ALWAYS(2)` 不受影响 |
+
+- PadKeyboard 本身不需要登录窗口权限，也**不要**为登录页去改它：用户级应用和 LaunchAgent 进不了 `loginwindow`。
+- 在 OPPO Pad 4 Pro 等 `erhai v1.1.0` 的平板 macOS 移植版上，如需压制桌面会话里自带的白色 Erhai 键盘：
+  ```sh
+  cd scripts/osk-guard
+  bash install.sh      # 编译并安装 LaunchAgent 到当前用户
+  ```
+  完整原理、通知状态编码、验证与回退见 [scripts/osk-guard/README.md](scripts/osk-guard/README.md)。
+
+## 使用速查
+
+- **九宫格**：2–9 输入拼音，候选栏点候选或按空格上屏首选；`重输` 清空当前拼音/候选，不把首选词上屏；`中/英` 切到 26 键英文，再按回到上次的中文键盘。
+- **26 键拼音**：顶栏点「26键」或菜单栏「布局 → 中文拼音键盘 → 26键拼音」；直接打字母，空格上屏首选、点候选上屏、退格删字母；123/符号/中英不会误把半截拼音上屏。
+- **9 键 / 26 键切换**：顶栏「9键 / 26键」、菜单栏「布局 → 中文拼音键盘」、设置「九宫格」页「中文键盘」。
+- **候选栏**：横向滚动/触摸滑动/方向键选择；拼音串始终显示（设置 → 九宫格 → 候选栏显示拼音串可关）。
+- **截图反馈问题**：设置里「截图和录屏中隐藏」默认开启（`hideFromCapture = true`），开启时系统截屏/录屏不会包含键盘窗口。需要截图反馈时到 **设置 → 通用** 取消勾选「截图和录屏中隐藏」。
+- 更多安装/升级说明见 [docs/INSTALL.md](docs/INSTALL.md)，逐版本改动记录见 [README.zh-CN.md](README.zh-CN.md)。
+
+## 开发与构建
+
+需要 macOS 26+ 与 Xcode（GitHub Actions 使用 `macos-26-intel` 也能构建）：
 
 ```sh
+# 核心逻辑单测（SwiftPM，Linux/macOS 都能跑）
+swift test --package-path PadKeyboardCore
+
+# 构建 macOS 应用
 xcodebuild -project PadKeyboard/PadKeyboard.xcodeproj -scheme PadKeyboard \
   -configuration Release -derivedDataPath build build
-swift test --package-path PadKeyboardCore
 ```
 
-Pushing a `v*` tag triggers `.github/workflows/release.yml` to build `PadKeyboard-<version>.dmg`
-and `.zip` and publish a GitHub Release. Pushes to `main` run `.github/workflows/build-check.yml`.
+- `PadKeyboardCore/` 是与 AppKit 无关的核心逻辑与词库资源（`T9Engine`、`T9Session`、`PinyinSession`、布局、设置、联想等），有完整 XCTest 测试，Linux CI 也会跑。
+- `PadKeyboard/` 是 macOS 应用层（AppKit，非 SwiftUI），负责窗口、触屏手势、按键发送、焦点监听、候选条视图、设置窗口等。
+- 推送到 `main` 会触发 `.github/workflows/` 的 **Core tests** 与 **Build check**；打 `v*` 标签会触发 **Release**，构建通用二进制（arm64 + x86_64）并发布 `PadKeyboard-<version>.dmg` / `.zip` 到本仓库 Releases。
 
-Project layout:
+### 目录结构
 
 ```
-PadKeyboard/          — the macOS app (Swift, AppKit)
-PadKeyboardCore/      — platform-independent logic + unit tests (SwiftPM)
-tools/                — signing/build scripts, T9 dictionary builder, icon generator (make-icon.py)
-icons/                — generated 1024px icon preview
-docs/                 — installation guide, layouts guide
+PadKeyboard/                 macOS 应用（Swift / AppKit，LSUIElement 后台菜单栏应用）
+PadKeyboardCore/             跨平台核心逻辑 + XCTest + 资源（t9_dictionary.txt、t9_traditional.txt）
+scripts/osk-guard/           登录桌面会话压制 Erhai 自带键盘的 LaunchAgent 源码与安装/卸载脚本
+tools/                       图标生成、T9 词库构建、签名与本地构建脚本
+docs/                        安装、布局、架构文档（ARCHITECTURE.md、INSTALL.md、LAYOUTS.md 等）
+icons/                       App 图标预览
+.github/workflows/           Core tests、Build check、Release 工作流
 ```
 
-## Credits & License
+## 给 AI 助手的阅读顺序
 
-- Originally forked from **[AllyKeyboard](https://github.com/umkasanki/ally-keyboard)** by
-  Oleg Tishkin (MIT). Thanks for the solid foundation.
-- Inspired by [Hot Virtual Keyboard](https://hot-virtual-keyboard.com/).
-- T9 lexicon derived from 雾凇拼音 rime-ice (GPL-3.0), SUBTLEX-CH (CC BY 4.0) and OpenCC
-  (Apache-2.0); see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+1. [AGENTS.md](AGENTS.md) — 项目当前事实、目录地图、构建/测试/发布命令、修改代码时的硬约束与常见坑。
+2. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Core 模块与 App 层职责、九宫格/26 键拼音输入链路、布局与设置存储、登录会话与 `osk-guard` 协作。
+3. [scripts/osk-guard/README.md](scripts/osk-guard/README.md) — 登录后键盘启用的系统级脚本说明。
+4. [CLAUDE.md](CLAUDE.md) — Claude Code 等工具的入口，指向以上文档并列出最短检查清单。
 
-Licensed under the [MIT License](LICENSE).
+## 许可与致谢
+
+- 代码以 [MIT License](LICENSE) 发布，原始版权归 [AllyKeyboard](https://github.com/umkasanki/ally-keyboard)（© Oleg Tishkin）及其贡献者所有。
+- 九宫格词库数据文件（`t9_dictionary.txt`）由雾凇拼音 rime-ice（GPL-3.0）与 SUBTLEX-CH（CC BY 4.0）生成，按 **GPL-3.0** 提供；繁简表（`t9_traditional.txt`）由 OpenCC（Apache-2.0）生成。逐项声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
