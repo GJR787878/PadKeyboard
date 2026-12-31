@@ -311,14 +311,98 @@ final class SettingsWindowController: NSWindowController, NSTextViewDelegate {
         about.label = "关于"
         about.view = makeAboutView()
 
+        let nineKey = NSTabViewItem(identifier: "nineKey")
+        nineKey.label = "九宫格"
+        nineKey.view = makeNineKeyView()
+
         // Each pane was laid out for a 340-point window, with positions measured
         // from the bottom — AppKit's origin — so in a taller window its controls
         // sat in the lower half under a field of nothing. Autoresizing masks do
         // not fix it: the pane is stretched once, before any mask is set, and
         // never resized again. Lifting the content here is not subject to that
         // order of events.
-        [general, bars, suggestions, launcher, apps, animation, about].forEach { tabView.addTabViewItem($0) }
+        [general, bars, suggestions, nineKey, launcher, apps, animation, about]
+            .forEach { tabView.addTabViewItem($0) }
         content.addSubview(tabView)
+    }
+
+    // MARK: - 九宫格 tab
+
+    /// The 九宫格 options, read from and written to the keyboard directly —
+    /// they are few and all its own, like the next-word ones.
+    private func makeNineKeyView() -> NSView {
+        let settings = keyboard?.currentSettings ?? Settings()
+        let limitCheck = NSButton(checkboxWithTitle: "整句连打",
+                                  target: self, action: #selector(t9SentencesToggled(_:)))
+        limitCheck.state = settings.t9OffersSentences ? .on : .off
+        let pinyinCheck = NSButton(checkboxWithTitle: "显示正在输入的拼音",
+                                   target: self, action: #selector(t9PinyinToggled(_:)))
+        pinyinCheck.state = settings.t9ShowsPinyin ? .on : .off
+        let fuzzyCheck = NSButton(checkboxWithTitle: "模糊音（南方口音）",
+                                  target: self, action: #selector(t9FuzzyToggled(_:)))
+        fuzzyCheck.state = settings.t9FuzzyPinyin ? .on : .off
+        let traditionalCheck = NSButton(checkboxWithTitle: "输出繁体字",
+                                        target: self, action: #selector(t9TraditionalToggled(_:)))
+        traditionalCheck.state = settings.t9Traditional ? .on : .off
+        let learnCheck = NSButton(checkboxWithTitle: "学习你选过的词",
+                                  target: self, action: #selector(t9LearnToggled(_:)))
+        learnCheck.state = settings.t9LearnWords ? .on : .off
+
+        t9LimitField = numberField(value: settings.t9CandidateLimit,
+                                   range: Settings.t9CandidateLimitRange,
+                                   action: #selector(t9LimitChanged(_:)))
+        let limitRow = NSStackView(views: [t9LimitField, NSTextField(labelWithString: "个")])
+        limitRow.spacing = 6
+
+        return pane([
+            .setting("候选词数量", limitRow),
+            .note("候选栏可以左右滑动，数量多时不必翻页。"),
+            .wide(pinyinCheck),
+            .note("候选栏左侧显示已输入数字对应的拼音，打错时能看出来。"),
+            .wide(limitCheck),
+            .note("连续输入多个字的拼音时，候选栏先给出整句，再给出单个词。"
+                  + "关闭后只能一个词一个词地选。"),
+            .wide(fuzzyCheck),
+            .note("z/zh、c/ch、s/sh、n/l、f/h、前后鼻音不分时开启：按其中任一种拼写输入，"
+                  + "两种读音的词都会出现在候选里。"),
+            .wide(traditionalCheck),
+            .note("候选以繁体显示和上屏；词库本身是简体，学习记录也按简体记。"),
+            .wide(learnCheck),
+            .note("选过的词下次排在候选前面，不用的会慢慢淡出。"),
+            .gap,
+            .note("词库：雾凇拼音（rime-ice，GPL-3.0）的字表、基础词库、扩展词库和大字表，"
+                  + "权重用 SUBTLEX-CH 口语语料（Cai & Brysbaert 2010，CC BY 4.0）校准；"
+                  + "繁简转换表来自 OpenCC（Apache-2.0）。"
+                  + "用 tools/build_t9_dictionary.py 重建。"),
+        ])
+    }
+
+    private var t9LimitField: NSTextField!
+
+    @objc private func t9LimitChanged(_ sender: NSTextField) {
+        let limit = Settings.clampT9CandidateLimit(sender.integerValue)
+        sender.integerValue = limit
+        keyboard?.applyT9CandidateLimit(limit)
+    }
+
+    @objc private func t9SentencesToggled(_ sender: NSButton) {
+        keyboard?.applyT9OffersSentences(sender.state == .on)
+    }
+
+    @objc private func t9PinyinToggled(_ sender: NSButton) {
+        keyboard?.applyT9ShowsPinyin(sender.state == .on)
+    }
+
+    @objc private func t9FuzzyToggled(_ sender: NSButton) {
+        keyboard?.applyT9FuzzyPinyin(sender.state == .on)
+    }
+
+    @objc private func t9TraditionalToggled(_ sender: NSButton) {
+        keyboard?.applyT9Traditional(sender.state == .on)
+    }
+
+    @objc private func t9LearnToggled(_ sender: NSButton) {
+        keyboard?.applyT9LearnWords(sender.state == .on)
     }
 
     // MARK: - Apps tab (the running-applications panel)

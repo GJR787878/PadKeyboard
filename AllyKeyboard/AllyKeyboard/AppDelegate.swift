@@ -225,6 +225,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // show it or to let it go.
         autoShownByTextFocus = false
         keyboardViewController()?.disarmModifiers()
+        // The 九宫格 moved the system to ABC so its candidates would land;
+        // with the keyboard put away the user gets their own input source
+        // back — the next app they click into is not ours to re-language.
+        InputSourceSwitcher.restoreSwitchedInputSource()
         launcher?.show()
         guard let panel = keyboardPanel() else { return }
         panel.animationBehavior = .none

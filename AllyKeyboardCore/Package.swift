@@ -10,7 +10,10 @@ let package = Package(
     targets: [
         .target(
             name: "AllyKeyboardCore",
-            resources: [.copy("Resources/t9_dictionary.txt")],
+            resources: [
+                .copy("Resources/t9_dictionary.txt"),
+                .copy("Resources/t9_traditional.txt"),
+            ],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(

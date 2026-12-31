@@ -173,6 +173,36 @@ public struct Settings: Codable, Equatable {
     /// User-defined phrases opened by the list key, inserted on tap.
     public var savedPhrases: [String]
 
+    // MARK: - 九宫格 (T9)
+
+    /// How many candidates the 九宫格 strip offers.
+    public var t9CandidateLimit: Int {
+        didSet { t9CandidateLimit = Settings.clampT9CandidateLimit(t9CandidateLimit) }
+    }
+
+    /// Offer 整句 readings: a long run of digits cut into whole words.
+    public var t9OffersSentences: Bool
+
+    /// Which pinyin pairs the user does not tell apart on the 九宫格 — the
+    /// southern-Chinese confusions, off by default.
+    public var t9FuzzyPinyin: Bool
+
+    /// Write 九宫格 candidates in traditional characters.
+    public var t9Traditional: Bool
+
+    /// Learn the words picked on the 九宫格, so they come first next time.
+    public var t9LearnWords: Bool
+
+    /// Show the pinyin of what is typed above the 九宫格 candidates.
+    public var t9ShowsPinyin: Bool
+
+    /// Allowed number of 九宫格 candidates.
+    public static let t9CandidateLimitRange = 6...48
+
+    public static func clampT9CandidateLimit(_ limit: Int) -> Int {
+        min(t9CandidateLimitRange.upperBound, max(t9CandidateLimitRange.lowerBound, limit))
+    }
+
     /// Floating-launcher width (and height — it's square), in points.
     public var launcherWidth: Int {
         didSet { launcherWidth = Settings.clampLauncherWidth(launcherWidth) }
@@ -237,7 +267,13 @@ public struct Settings: Codable, Equatable {
                 appPanelOutlineWidth: Int = 3,
                 appPanelOutlineGap: Int = 4,
                 appPanelIconSpacing: Int = 14,
-                appPanelEdgeSpacing: Int = 10) {
+                appPanelEdgeSpacing: Int = 10,
+                t9CandidateLimit: Int = 24,
+                t9OffersSentences: Bool = true,
+                t9FuzzyPinyin: Bool = false,
+                t9Traditional: Bool = false,
+                t9LearnWords: Bool = true,
+                t9ShowsPinyin: Bool = true) {
         self.sizePercent = Settings.clampPercent(sizePercent)   // didSet does not run in init
         self.showSuggestions = showSuggestions
         self.learnWords = learnWords
@@ -271,6 +307,12 @@ public struct Settings: Codable, Equatable {
         self.appPanelOutlineGap = Settings.clampAppPanelOutlineGap(appPanelOutlineGap)
         self.appPanelIconSpacing = Settings.clampAppPanelIconSpacing(appPanelIconSpacing)
         self.appPanelEdgeSpacing = Settings.clampAppPanelEdgeSpacing(appPanelEdgeSpacing)
+        self.t9CandidateLimit = Settings.clampT9CandidateLimit(t9CandidateLimit)
+        self.t9OffersSentences = t9OffersSentences
+        self.t9FuzzyPinyin = t9FuzzyPinyin
+        self.t9Traditional = t9Traditional
+        self.t9LearnWords = t9LearnWords
+        self.t9ShowsPinyin = t9ShowsPinyin
     }
 
     public static func clampPercent(_ percent: Int) -> Int {
@@ -336,7 +378,9 @@ public struct Settings: Codable, Equatable {
              dragToMove, dragCooldownMs, startCollapsed, autoShowOnTextFocus, hideFromCapture, fadeDuringVideo, fadeWhenIdle, idleFadeMinutes, activeLayoutID, showHideSlide, showHideFade, theme,
              appPanelIconSize, appPanelOpacityPercent, appPanelHiddenApps, appPanelAutoHideSeconds,
              appPanelHoverZoom, appPanelOutlineWidth, appPanelOutlineGap,
-             appPanelIconSpacing, appPanelEdgeSpacing
+             appPanelIconSpacing, appPanelEdgeSpacing,
+             t9CandidateLimit, t9OffersSentences, t9FuzzyPinyin, t9Traditional,
+             t9LearnWords, t9ShowsPinyin
     }
 
     public init(from decoder: Decoder) throws {
@@ -390,5 +434,14 @@ public struct Settings: Codable, Equatable {
             try c.decodeIfPresent(Int.self, forKey: .appPanelIconSpacing) ?? 14)
         self.appPanelEdgeSpacing = Settings.clampAppPanelEdgeSpacing(
             try c.decodeIfPresent(Int.self, forKey: .appPanelEdgeSpacing) ?? 10)
+        // Settings saved before the 九宫格 had options of its own: the
+        // defaults of a new install, so an update changes nothing.
+        self.t9CandidateLimit = Settings.clampT9CandidateLimit(
+            try c.decodeIfPresent(Int.self, forKey: .t9CandidateLimit) ?? 24)
+        self.t9OffersSentences = try c.decodeIfPresent(Bool.self, forKey: .t9OffersSentences) ?? true
+        self.t9FuzzyPinyin = try c.decodeIfPresent(Bool.self, forKey: .t9FuzzyPinyin) ?? false
+        self.t9Traditional = try c.decodeIfPresent(Bool.self, forKey: .t9Traditional) ?? false
+        self.t9LearnWords = try c.decodeIfPresent(Bool.self, forKey: .t9LearnWords) ?? true
+        self.t9ShowsPinyin = try c.decodeIfPresent(Bool.self, forKey: .t9ShowsPinyin) ?? true
     }
 }

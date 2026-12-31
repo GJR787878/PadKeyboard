@@ -3,14 +3,22 @@ import XCTest
 
 final class T9EngineTests: XCTestCase {
 
+    /// Weights on the bundled dictionary's 0…100000 scale, so the additive
+    /// bonus and the length penalty mean what they mean there.
     private let sample = [
-        "64\t你\t100",
-        "64\t泥\t20",
-        "64426\t你好\t50",
-        "96\t我\t200",
-        "96636\t我们\t80",
-        "9426\t先\t30",
-        "9426\t西安\t25",
+        "64\t你\t90000\tni",
+        "64\t泥\t40000\tni",
+        "64426\t你好\t70000\tni hao",
+        "96\t我\t95000\two",
+        "96636\t我们\t80000\two men",
+        "9426\t先\t30000\txian",
+        "9426\t西安\t25000\txi an",
+        "946\t中\t50000\tzhong",
+        "94664\t中国\t60000\tzhong guo",
+        "9246\t在哦\t20000\tzai o",
+        "9246\t外面\t90000\twai mian",
+        "546\t进\t60000\tjin",
+        "54649443\t经济\t85000\tjing ji",
     ].joined(separator: "\n")
 
     private var engine: T9Engine { T9Engine(dictionary: sample) }
@@ -28,9 +36,27 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(engine.candidates(for: "96636").map(\.text), ["我们"])
     }
 
+    func testCandidateCarriesItsPinyin() {
+        XCTAssertEqual(engine.candidates(for: "64426").first?.pinyin, "ni hao")
+        XCTAssertEqual(engine.pinyin(forDigits: "96636"), "wo men")
+        XCTAssertNil(engine.pinyin(forDigits: "64x"))
+    }
+
+    /// The bug the additive bonus fixes: the whole-word match used to be
+    /// buried by a far heavier longer word, because the boost was a multiplier
+    /// on weights that differ by orders of magnitude. It now lifts the
+    /// whole-word match over the longer words around it.
+    func testWholeWordIsNotBuriedByHeavierLongerWords() {
+        // 在哦 (20000) is exactly 9246; 外面 (90000) merely starts with it.
+        let candidates = engine.candidates(for: "9246")
+        let words = candidates.map(\.text)
+        XCTAssertTrue(words.contains("在哦"))
+        XCTAssertTrue(words.contains("外面"))
+        XCTAssertLessThan(words.firstIndex(of: "在哦")!, 4,
+                          "the whole-word match must be near the front, not buried")
+    }
+
     func testExactWordBeatsLongerPrefixNeighbour() {
-        // 64 covers 你/泥 exactly and 你好 only as a prefix; the exact words
-        // get the boost, and 泥 (20×4) still trails 你 (100×4).
         let words = engine.candidates(for: "64").map(\.text)
         XCTAssertEqual(words.first, "你")
         XCTAssertTrue(words.contains("泥"))
@@ -38,14 +64,22 @@ final class T9EngineTests: XCTestCase {
         XCTAssertLessThan(words.firstIndex(of: "你")!, words.firstIndex(of: "你好")!)
     }
 
+    /// Words the user is still typing must not be crowded out by long ones.
+    func testLongerWordsAreDampedNotBuried() {
+        // 546 is 进 exactly and 经济 only as a prefix, four digits further on.
+        let words = engine.candidates(for: "546").map(\.text)
+        XCTAssertEqual(words.first, "进")
+        XCTAssertTrue(words.contains("经济"))
+        XCTAssertLessThan(words.firstIndex(of: "进")!, words.firstIndex(of: "经济")!)
+    }
+
     func testAmbiguousDigitsListEveryReading() {
-        // 9426 is both xian (先, 西安) and nothing else in the sample.
         let words = engine.candidates(for: "9426").map(\.text)
         XCTAssertEqual(Set(words), ["先", "西安"])
     }
 
     func testOneWordAppearsOnceAndLimitHolds() {
-        let doubled = T9Engine(dictionary: "64\t你\t100\n64\t你\t90\n64\t泥\t80")
+        let doubled = T9Engine(dictionary: "64\t你\t90000\tni\n64\t你\t80000\tni\n64\t泥\t70000\tni")
         XCTAssertEqual(doubled.candidates(for: "64").map(\.text), ["你", "泥"])
         XCTAssertEqual(doubled.candidates(for: "64", limit: 1).map(\.text), ["你"])
     }
@@ -56,6 +90,121 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(engine.candidates(for: "64x"), [])
     }
 
+    func testBoostLiftsAWordToTheFront() {
+        // 经济 is a prefix word of 546, well behind 进; one pick puts it first.
+        let words = engine.candidates(for: "546", boost: ["经济": 60000]).map(\.text)
+        XCTAssertEqual(words.first, "经济")
+    }
+
+    // MARK: - Cost
+
+    /// A short query covers a huge prefix range. Every key in it is measured
+    /// by its ceiling, but only the best few are opened — so the answers come
+    /// from a bounded number of entries however many keys match.
+    func testShortQueryOpensOnlyTheBestKeys() {
+        var lines: [String] = []
+        for i in 0..<4000 {
+            // Long tails under one short prefix: as heavy as they come, but
+            // always a digit behind what was typed.
+            lines.append("94\(i)\t尾巴\(i)\t90000\ttail")
+        }
+        lines.append("94\t这\t99000\tzhe")
+        let big = T9Engine(dictionary: lines.joined(separator: "\n"))
+        let words = big.candidates(for: "94", limit: 5).map(\.text)
+        XCTAssertEqual(words.first, "这")
+        // 4000 keys match; only `keyExpansionLimit` of them are opened, so at
+        // most that many tails can appear.
+        XCTAssertLessThanOrEqual(words.filter { $0.hasPrefix("尾巴") }.count,
+                                 T9Engine.keyExpansionLimit)
+    }
+
+    /// A key far past what was typed is still reachable when it is heavy
+    /// enough: 9 followed by a long tail is 有关部门, a word somebody typing 9
+    /// may well want. Truncating the range by length would have dropped it.
+    func testLongKeysAreNotTruncatedAway() {
+        let engine = T9Engine(dictionary: """
+        9\t我\t90000\two
+        968264636\t有关部门\t92000\tyou guan bu men
+        """)
+        XCTAssertTrue(engine.candidates(for: "9").map(\.text).contains("有关部门"))
+    }
+
+    // MARK: - Fuzzy pinyin
+
+    func testFuzzySpellingCoversBothReadings() {
+        // 中 is 946 (zhong); with z/zh confused it may be typed as 96 (zong).
+        let plain = engine.candidates(for: "96").map(\.text)
+        XCTAssertFalse(plain.contains("中"))
+        let fuzzy = engine.candidates(for: "96", fuzzy: .standard).map(\.text)
+        XCTAssertTrue(fuzzy.contains("中"))
+    }
+
+    func testLiteralReadingOutranksTheFuzzyOne() {
+        // 946 is 中 exactly and 我 only as a fuzzy neighbour of 96; 中 must
+        // still come first when both are offered.
+        let words = engine.candidates(for: "946", fuzzy: .standard).map(\.text)
+        XCTAssertEqual(words.first, "中")
+    }
+
+    func testNoFuzzyMeansNoExtraReadings() {
+        XCTAssertEqual(T9Engine.spellings(of: "96", fuzzy: .none), ["96"])
+        XCTAssertEqual(T9Engine.spellings(of: "64426", fuzzy: .none), ["64426"])
+    }
+
+    func testFuzzySpellingAddsTheReadingsItsPairsAllow() {
+        // 946 (zhong) with z/zh confused is also 96 (zong): the shorter spelling
+        // is a reading of the same sound.
+        let spellings = T9Engine.spellings(of: "946", fuzzy: .standard)
+        XCTAssertEqual(spellings.first, "946", "the literal reading comes first")
+        XCTAssertTrue(spellings.contains("96"))
+        // 64 (ni) has no pair of the standard set inside it: a single-letter
+        // pair would have turned it into 54 (li) and 63, which are different
+        // sounds, not a confusion.
+        XCTAssertEqual(T9Engine.spellings(of: "64", fuzzy: .standard), ["64"])
+        // 64426 (ni hao) does: 426 → 4264 (ian → iang) and 26 → 264 (an → ang)
+        // are readings of the same sounds.
+        let niHao = T9Engine.spellings(of: "64426", fuzzy: .standard)
+        XCTAssertEqual(niHao.first, "64426")
+        XCTAssertTrue(niHao.contains("644246"))
+    }
+
+    func testSpellingsAreBounded() {
+        let long = String(repeating: "9", count: 40)
+        XCTAssertLessThanOrEqual(T9Engine.spellings(of: long, fuzzy: .standard).count,
+                                 T9Engine.maxSpellings)
+    }
+
+    // MARK: - 整句
+
+    func testSentencesCutDigitsIntoWholeWords() {
+        // 96636 64426 = 我们 + 你好.
+        let sentences = engine.sentences(for: "9663664426")
+        XCTAssertEqual(sentences.first?.text, "我们你好")
+        XCTAssertEqual(sentences.first?.pinyin, "wo men ni hao")
+        XCTAssertEqual(sentences.first?.isComplete, true)
+    }
+
+    func testSentenceTailMayBeAWordStillBeingTyped() {
+        // 96636 946 = 我们 + 中 (946 is 中 exactly, so it is complete).
+        XCTAssertEqual(engine.sentences(for: "96636946").first?.text, "我们中")
+        // 96636 94 is 我们 + a word starting with 94 (先/西安).
+        let partial = engine.sentences(for: "9663694")
+        XCTAssertEqual(partial.first?.words.first?.text, "我们")
+        XCTAssertEqual(partial.first?.isComplete, false)
+    }
+
+    func testSingleDigitRunHasNoSentence() {
+        XCTAssertEqual(engine.sentences(for: "9"), [])
+        XCTAssertEqual(engine.sentences(for: ""), [])
+    }
+
+    func testUnreadableDigitsHaveNoSentence() {
+        // 3 alone is not a whole word in the sample.
+        XCTAssertEqual(engine.sentences(for: "33"), [])
+    }
+
+    // MARK: - Bundled dictionary
+
     func testBundledDictionaryLoadsAndFindsCommonWords() {
         let shared = T9Engine.shared
         XCTAssertFalse(shared.isEmpty)
@@ -63,6 +212,20 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(shared.candidates(for: "64426").first?.text, "你好")
         XCTAssertEqual(shared.candidates(for: "96636").first?.text, "我们")
         XCTAssertEqual(shared.candidates(for: "96").first?.text, "我")
+        XCTAssertEqual(shared.candidates(for: "64").first?.text, "你")
+    }
+
+    /// The bundled dictionary carries the pinyin the strip shows.
+    func testBundledDictionaryCarriesPinyin() {
+        XCTAssertEqual(T9Engine.shared.candidates(for: "64426").first?.pinyin, "ni hao")
+    }
+
+    /// The old dictionary held two-character words only; 成语 and longer
+    /// words come from 雾凇's ext lexicon.
+    func testBundledDictionaryHasLongerWords() {
+        let shared = T9Engine.shared
+        XCTAssertTrue(shared.hasWholeWord("54649443"), "经济")
+        XCTAssertTrue(shared.hasWholeWord("4269426432"), "好高骛远")
     }
 
     func testNineKeyLayoutIsBuiltInAndUsable() {

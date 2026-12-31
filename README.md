@@ -1,5 +1,13 @@
 <h1 align="center">AllyKeyboard</h1>
 
+> **中文说明见 [README.zh-CN.md](README.zh-CN.md).** This repository is a fork
+> of [AllyKeyboard](https://github.com/umkasanki/ally-keyboard) adapted for
+> Chinese input on a tablet running macOS (九宫格 T9 keyboard with its own
+> dictionary, simplified↔traditional conversion, and a handful of layout changes). The
+> English text below is upstream's README; its badge, Homebrew and download
+> links point at **upstream's** releases, not at the builds of this fork —
+> see `README.zh-CN.md` for those.
+
 <p align="center">
   A native macOS <b>on-screen keyboard</b> for head-tracker and other pointer-only users.
 </p>

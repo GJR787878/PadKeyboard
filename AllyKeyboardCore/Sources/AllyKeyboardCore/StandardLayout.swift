@@ -66,9 +66,9 @@ extension KeyboardLayout {
     }()
 
     /// The 26-key pair of the 九宫格: ten columns, qwerty with a short home
-    /// row, and a bottom row of 123, a punctuation key, Space, 中/英 and the
-    /// green 搜索. Same geometry as the 九宫格, so the window keeps its size
-    /// when 中/英 switches between the two.
+    /// row, and a bottom row of 123, the punctuation a chat is made of
+    /// (， . , ?), Space, 中/英 and the green 搜索. Same geometry as the 九宫格,
+    /// so the window keeps its size when 中/英 switches between the two.
     public static let standardMultilingual: KeyboardLayout = {
         func letter(_ id: String) -> KeySpec {
             KeySpec(.character(id), label: id.lowercased(), fontScale: 0.78)
@@ -81,10 +81,22 @@ extension KeyboardLayout {
         ] + "ZXCVBNM".map { letter(String($0)) } + [
             KeySpec(.key(.backspace), icon: "delete.backward", width: 1.5, fontScale: 0.9),
         ]
+        // Every row here is 10 key widths wide, and this one has to stay so:
+        // `sharedQwertySize` in the app takes the window size from this layout
+        // and the 九宫格 stretches to fill it, so a row that sums to anything
+        // else would resize the window on every 中/英 switch.
+        //
+        // The full-width comma was the only punctuation on the row, which left
+        // English typing a trip to the 符号 page for every sentence end. The
+        // ASCII full stop, comma and question mark join it; Space gives up the
+        // width (3.8 → 2.45) and stays the widest key on the row.
         let last: [KeySpec] = [
-            KeySpec(.command(.numberPage), label: "123", width: 2.0, fontScale: 0.7),
-            KeySpec(.literal("，"), label: "，", width: 0.85, fontScale: 0.9),
-            KeySpec(.key(.space), label: "空格", width: 3.8, fontScale: 0.62),
+            KeySpec(.command(.numberPage), label: "123", width: 1.4, fontScale: 0.7),
+            KeySpec(.literal("，"), label: "，", width: 0.7, fontScale: 0.85),
+            KeySpec(.literal("."), label: ".", width: 0.7, fontScale: 0.9),
+            KeySpec(.literal(","), label: ",", width: 0.7, fontScale: 0.9),
+            KeySpec(.literal("?"), label: "?", width: 0.7, fontScale: 0.9),
+            KeySpec(.key(.space), label: "空格", width: 2.45, fontScale: 0.62),
             KeySpec(.command(.languageSwitch), label: "中英", width: 1.15, fontScale: 0.56),
             KeySpec(.key(.returnKey), label: "搜索", width: 2.2, fontScale: 0.72, colored: true),
         ]

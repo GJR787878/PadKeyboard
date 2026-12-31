@@ -31,11 +31,13 @@ final class KeyboardLayoutTests: XCTestCase {
     ]
 
     /// Standard Multilingual: the compact 26-key pair of the 九宫格 (v2.4).
+    /// Its bottom row carries the punctuation an English sentence needs
+    /// (， . , ?) next to Space, which gave up the width for them.
     private let expectedStandardMultilingual: [[String]] = [
         ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
         ["__spacer__@0.5", "A", "S", "D", "F", "G", "H", "J", "K", "L", "__spacer__@0.5"],
         ["Shift@1.5", "Z", "X", "C", "V", "B", "N", "M", "Backspace@1.5"],
-        ["NumberPage@2.0", "，@0.85", "Space@3.8", "LangSwitch@1.15", "Return@2.2"],
+        ["NumberPage@1.4", "，@0.7", ".@0.7", ",@0.7", "?@0.7", "Space@2.45", "LangSwitch@1.15", "Return@2.2"],
     ]
 
     private func ids(_ layout: KeyboardLayout) -> [[String]] {

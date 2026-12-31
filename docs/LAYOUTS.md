@@ -1,10 +1,18 @@
 # Layouts and the layout editor
 
-The keys on the keyboard come from a **layout**. Four are built in —
-**Standard**, **Standard Multilingual**, **Extended** and **Accessibility
-Keyboard** — and you can make your own. Switch layouts from the menu-bar icon
+The keys on the keyboard come from a **layout**. Seven are built in —
+**Standard**, **Standard Multilingual**, **Extended**, **Accessibility
+Keyboard**, and the phone-style trio **九宫格** (T9), **Symbols** and
+**Numbers** — and you can make your own. Switch layouts from the menu-bar icon
 or the right-click menu (**Layout ▸**); **Layout ▸ Edit Layouts…** opens the
 editor.
+
+The 九宫格 layout is the Chinese half of the tablet pair: 2–9 type pinyin on the
+T9 keypad and the candidates are the app's own (see `T9Engine`), not the system
+IME's. Its 中/英 key swaps it for **Standard Multilingual**, the 26-key English
+half; the two share one window size, so switching does not resize the keyboard.
+**Symbols** and **Numbers** are the pages the 符号 and 123 keys open — they are
+ordinary layouts, so they can be edited like any other.
 
 ## The editor
 

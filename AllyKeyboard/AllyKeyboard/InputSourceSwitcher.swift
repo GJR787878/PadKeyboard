@@ -74,18 +74,55 @@ enum InputSourceSwitcher {
         return primaryLanguage(source)
     }
 
-    /// Switch to the plain ABC (or US) keyboard layout, so that text the
-    /// keyboard inserts itself — a 九宫格 candidate — is not swallowed by a
-    /// composing system IME. Used when the 九宫格 layout commits a word.
+    /// Switch to a direct English layout, so that text the keyboard inserts
+    /// itself — a 九宫格 candidate — is not swallowed by a composing system
+    /// IME. Used when the 九宫格 layout starts a word.
+    ///
+    /// The source the user was on is remembered so it can be put back when
+    /// the keyboard is put away (see `restoreSwitchedInputSource`): a
+    /// Chinese-IME user's other apps should not be left on ABC because a
+    /// keyboard found it convenient. An already-enabled English layout is
+    /// preferred, so a source the user disabled is only turned on when there
+    /// is nothing else to type with.
     @discardableResult
     static func selectEnglishLayout() -> Bool {
-        for id in ["com.apple.keylayout.ABC", "com.apple.keylayout.US"] {
-            guard let source = inputSource(withID: id) else { continue }
+        let candidates = ["com.apple.keylayout.ABC", "com.apple.keylayout.US"]
+        let currentID = currentSource().flatMap { stringProperty($0, kTISPropertyInputSourceID) }
+        if let currentID, !candidates.contains(currentID), restoreAfterSwitch == nil {
+            restoreAfterSwitch = currentID
+        }
+        let sources = candidates.compactMap { inputSource(withID: $0) }
+        // Prefer one that is already enabled; enabling ABC is the last resort.
+        if let enabled = sources.first(where: { boolProperty($0, kTISPropertyInputSourceIsEnabled) }),
+           TISSelectInputSource(enabled) == noErr {
+            return true
+        }
+        for source in sources {
             if !boolProperty(source, kTISPropertyInputSourceIsEnabled) { TISEnableInputSource(source) }
             if TISSelectInputSource(source) == noErr { return true }
         }
         return false
     }
+
+    /// Put back the input source `selectEnglishLayout` replaced, if we are
+    /// still the ones holding the keyboard on English. Does nothing when the
+    /// user has meanwhile picked a source of their own — that choice is
+    /// theirs, not ours to undo.
+    @discardableResult
+    static func restoreSwitchedInputSource() -> Bool {
+        guard let id = restoreAfterSwitch else { return false }
+        restoreAfterSwitch = nil
+        let englishIDs = ["com.apple.keylayout.ABC", "com.apple.keylayout.US"]
+        guard let currentID = currentSource().flatMap({ stringProperty($0, kTISPropertyInputSourceID) }),
+              englishIDs.contains(currentID) else { return false }
+        guard let source = inputSource(withID: id),
+              boolProperty(source, kTISPropertyInputSourceIsEnabled) else { return false }
+        return TISSelectInputSource(source) == noErr
+    }
+
+    /// The source the user was on before `selectEnglishLayout` moved them to
+    /// English. Only ever holds a source that was in use, never one of ours.
+    private static var restoreAfterSwitch: String?
 
     private static func inputSource(withID id: String) -> TISInputSource? {
         let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary

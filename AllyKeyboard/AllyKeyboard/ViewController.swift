@@ -731,6 +731,54 @@ class ViewController: NSViewController {
 
     var currentHideFromCapture: Bool { settings.hideFromCapture }
 
+    // MARK: - 九宫格 options
+
+    /// The settings as they stand, for the 九宫格 pane of the settings window
+    /// (which reads its initial state from here).
+    var currentSettings: Settings { settings }
+
+    func applyT9CandidateLimit(_ limit: Int) {
+        settings.t9CandidateLimit = limit
+        settingsStore.save(settings)
+        refreshNineKeyCandidatesIfComposing()
+    }
+
+    func applyT9OffersSentences(_ on: Bool) {
+        settings.t9OffersSentences = on
+        settingsStore.save(settings)
+        refreshNineKeyCandidatesIfComposing()
+    }
+
+    func applyT9ShowsPinyin(_ on: Bool) {
+        settings.t9ShowsPinyin = on
+        settingsStore.save(settings)
+        refreshNineKeyCandidatesIfComposing()
+    }
+
+    func applyT9FuzzyPinyin(_ on: Bool) {
+        settings.t9FuzzyPinyin = on
+        settingsStore.save(settings)
+        refreshNineKeyCandidatesIfComposing()
+    }
+
+    func applyT9Traditional(_ on: Bool) {
+        settings.t9Traditional = on
+        settingsStore.save(settings)
+        refreshNineKeyCandidatesIfComposing()
+    }
+
+    func applyT9LearnWords(_ on: Bool) {
+        settings.t9LearnWords = on
+        settingsStore.save(settings)
+    }
+
+    /// Redraw the strip after an option changed, when something is composed —
+    /// so the change is seen at once, not at the next word.
+    private func refreshNineKeyCandidatesIfComposing() {
+        guard nineKeySession.isComposing else { return }
+        refreshNineKeyCandidates()
+    }
+
     var currentFadeDuringVideo: Bool { settings.fadeDuringVideo }
 
     var currentFadeWhenIdle: Bool { settings.fadeWhenIdle }
@@ -1000,8 +1048,33 @@ class ViewController: NSViewController {
 
     // MARK: 九宫格 (T9) input
 
-    /// Digits typed on the 九宫格 layout since the last committed word.
-    private var t9Digits = ""
+    /// The 九宫格 session: the digits typed, what they offer, and what is
+    /// learned from what is picked. It lives in Core, where Linux CI tests it.
+    private lazy var nineKeySession: T9Session = {
+        let session = T9Session(sink: NineKeySink(controller: self))
+        session.options = { [weak self] in
+            guard let self else { return T9Session.Options() }
+            return T9Session.Options(
+                candidateLimit: self.settings.t9CandidateLimit,
+                offersSentences: self.settings.t9OffersSentences,
+                fuzzy: self.settings.t9FuzzyPinyin ? .standard : .none,
+                traditional: self.settings.t9Traditional,
+                learns: self.settings.t9LearnWords && self.settings.learnWords)
+        }
+        session.lexicon = Self.t9LexiconStore.load()
+        session.onLearned = { [weak self] in self?.saveNineKeyLexicon() }
+        return session
+    }()
+
+    /// The words picked on the 九宫格, kept next to the English vocabulary.
+    private static let t9LexiconStore = T9UserLexiconStore(
+        fileURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AllyKeyboard/t9-lexicon.json"))
+
+    private func saveNineKeyLexicon() {
+        Self.t9LexiconStore.save(nineKeySession.lexicon.persisted())
+    }
+
     /// True while the candidate balloon lists 九宫格 candidates instead of
     /// English word predictions.
     private var t9CandidateMode = false
@@ -2170,56 +2243,70 @@ class ViewController: NSViewController {
 
     // MARK: - 九宫格 (T9) input
 
+    /// Where the 九宫格 session's committed text goes: the focused field, with
+    /// the system on the plain ABC layout so no composing system IME swallows
+    /// it.
+    private final class NineKeySink: KeyEventSink {
+        private weak var controller: ViewController?
+        init(controller: ViewController) { self.controller = controller }
+        func sendBackspace() { KeySender.sendBackspace() }
+        func sendText(_ text: String) {
+            if InputSourceSwitcher.isComposingInputMethod() { InputSourceSwitcher.selectEnglishLayout() }
+            KeySender.sendText(text)
+            controller?.textTracker.reset()
+        }
+    }
+
     /// Handles a key of the 九宫格 layout. Returns true when the key was
     /// consumed here; false lets the normal path send it (Return, space when
     /// nothing is being composed, layout keys and so on).
     private func handleNineKey(_ key: String) -> Bool {
+        let session = nineKeySession
+        let wasComposing = session.isComposing
+        let t9Key: T9Key
         switch key {
         case "2", "3", "4", "5", "6", "7", "8", "9":
-            if t9Digits.isEmpty { InputSourceSwitcher.selectEnglishLayout() }
-            t9Digits.append(key)
-            refreshNineKeyCandidates()
-            return true
-        case "1", ",":
-            commitNineKeyIfNeeded()
-            insertNineKeyText("，")
-            return true
-        case ".":
-            commitNineKeyIfNeeded()
-            insertNineKeyText("。")
-            return true
+            t9Key = .digit(Character(key))
         case "Space":
-            guard !t9Digits.isEmpty else { return false }
-            commitNineKey()
-            return true
+            t9Key = .space
         case "Backspace":
-            guard !t9Digits.isEmpty else { return false }
-            t9Digits.removeLast()
-            refreshNineKeyCandidates()
-            return true
+            t9Key = .backspace
         case Command.clearComposing.rawValue:
             // 重输: drop what is being composed — typed digits and the
             // candidate strip — instead of committing the first candidate.
-            resetNineKeyInput()
-            return true
+            t9Key = .clear
         case "Return":
-            commitNineKeyIfNeeded()
-            return false
+            t9Key = .commitAndPass
+        case "，", "。", "？":
+            // The layout's punctuation keys are full-width literals: commit
+            // what is composed, then type the mark itself.
+            t9Key = .commitThen(key)
         default:
-            commitNineKeyIfNeeded()
-            return false
+            // Arrow keys walk the candidates while they are up — the strip is
+            // the balloon, `handleSuggestionKey` drives it.
+            if wasComposing, handleSuggestionKey(key) { return true }
+            t9Key = .commitAndPass
         }
+
+        // The first digit of a word puts the system on ABC, so that what the
+        // session commits later is not swallowed by a composing IME. The
+        // switch posts an input-source notification that comes back
+        // asynchronously through `refreshForCurrentLayout` — hence the guard
+        // there that leaves the 九宫格 candidates alone.
+        if case .digit = t9Key, !wasComposing, InputSourceSwitcher.isComposingInputMethod() {
+            InputSourceSwitcher.selectEnglishLayout()
+        }
+
+        let outcome = session.handle(t9Key)
+        refreshNineKeyCandidates()
+        // A committed Return and a key that is not for the 九宫格 go on to the
+        // normal path, which sends them.
+        return outcome == .handled
     }
 
     private func refreshNineKeyCandidates() {
-        guard !t9Digits.isEmpty else {
-            t9CandidateMode = false
-            hideSuggestions()
-            return
-        }
-        // More than a screenful: the strip swipes left and right along them.
-        let words = T9Engine.shared.candidates(for: t9Digits, limit: 24).map(\.text)
-        guard !words.isEmpty else {
+        let offer = nineKeySession.offer()
+        guard !offer.isEmpty else {
             t9CandidateMode = false
             hideSuggestions()
             return
@@ -2227,40 +2314,24 @@ class ViewController: NSViewController {
         t9CandidateMode = true
         // `greetings: true` draws the candidates bright whole — there is no
         // typed prefix inside a candidate here, what was typed is digits.
-        showBalloon(words, prefixLength: 0, greetings: true)
+        showBalloon(offer.candidates.map(\.text), prefixLength: 0, greetings: true,
+                    caption: settings.t9ShowsPinyin ? offer.pinyin : "")
     }
 
-    /// The first candidate for what is typed goes in, if there is one.
-    private func commitNineKeyIfNeeded() {
-        guard !t9Digits.isEmpty else { return }
-        commitNineKey()
-    }
-
-    private func commitNineKey() {
-        guard !t9Digits.isEmpty else { return }
-        if let word = T9Engine.shared.candidates(for: t9Digits, limit: 1).first?.text {
-            insertNineKeyText(word)
-        } else {
-            t9Digits = ""
-            t9CandidateMode = false
-            hideSuggestions()
-        }
-    }
-
-    /// Insert text chosen on the 九宫格 side: unicode straight into the
-    /// focused field, with the system on the plain ABC layout so no composing
-    /// system IME swallows it.
+    /// Insert a candidate picked on the 九宫格 strip.
     private func insertNineKeyText(_ text: String) {
-        if InputSourceSwitcher.isComposingInputMethod() { InputSourceSwitcher.selectEnglishLayout() }
-        KeySender.sendText(text)
-        textTracker.reset()
-        t9Digits = ""
+        guard let candidate = nineKeySession.offer().candidates.first(where: { $0.text == text }) else {
+            // The strip changed under the pointer (a key was pressed): nothing
+            // to commit.
+            return
+        }
+        nineKeySession.pick(candidate)
         t9CandidateMode = false
         hideSuggestions()
     }
 
     private func resetNineKeyInput() {
-        t9Digits = ""
+        if nineKeySession.isComposing { nineKeySession.handle(.clear) }
         t9CandidateMode = false
         hideSuggestions()
     }
@@ -2358,7 +2429,11 @@ class ViewController: NSViewController {
     /// Show the candidate strip: one row of words along the keyboard's top
     /// edge (or, with no room above, along its bottom edge), as a phone IME
     /// has its candidates. Long lists run off the right and the strip swipes.
-    private func showBalloon(_ items: [String], prefixLength: Int, greetings: Bool) {
+    ///
+    /// - Parameter caption: text shown dimmed at the strip's left — the pinyin
+    ///   of what is typed on the 九宫格, so a wrong guess can be seen.
+    private func showBalloon(_ items: [String], prefixLength: Int, greetings: Bool,
+                             caption: String = "") {
         currentSuggestions = items
         balloonIsGreetings = greetings
         balloonPrefixLength = prefixLength
@@ -2371,7 +2446,8 @@ class ViewController: NSViewController {
         (panel.contentView as? SuggestionBarView)?.setSuggestions(
             items, prefixLength: prefixLength,
             dockedAbove: dockedAbove,
-            cornerRadius: AppConfig.Layout.keyCornerRadius * scale)
+            cornerRadius: AppConfig.Layout.keyCornerRadius * scale,
+            caption: caption)
         panel.order(.above, relativeTo: keyboard.windowNumber)
     }
 
@@ -2625,7 +2701,11 @@ class ViewController: NSViewController {
         updateLangFlag()
         relabelForCurrentLayout()
         textTracker.reset()
-        hideSuggestions()
+        // The 九宫格 switches the system input source itself, and that posts a
+        // notification which lands here a moment later — while its own
+        // candidates are up. They belong to the digits typed, not to the
+        // source, so they stay.
+        if !t9CandidateMode { hideSuggestions() }
     }
 
     /// Relabel character keys to match the active keyboard layout (language).

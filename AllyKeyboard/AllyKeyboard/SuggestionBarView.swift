@@ -25,6 +25,10 @@ final class SuggestionBarView: NSView {
     private var items: [String] = []
     private var itemWidths: [CGFloat] = []
     private var titles: [(rest: NSAttributedString, lit: NSAttributedString)] = []
+    /// The dimmed text at the strip's left — the pinyin of what is typed on
+    /// the 九宫格, so a wrong guess can be seen before picking.
+    private var caption: String = ""
+    private var captionWidth: CGFloat = 0
     /// The candidates' widths plus the gaps between them, without the sides.
     private var contentWidth: CGFloat = 0
     /// How far the row is scrolled right, in points (0 = the first candidate).
@@ -72,7 +76,10 @@ final class SuggestionBarView: NSView {
     ///   - dockedAbove: the strip rides on the keyboard's top edge, so its top
     ///     corners round and its bottom stays square to the keys; false is the
     ///     other way round for a strip docked below the keyboard.
-    func setSuggestions(_ words: [String], prefixLength: Int, dockedAbove: Bool, cornerRadius: CGFloat) {
+    ///   - caption: dimmed text drawn before the first candidate and not
+    ///     swiped away with them — it says what the candidates are readings of.
+    func setSuggestions(_ words: [String], prefixLength: Int, dockedAbove: Bool,
+                        cornerRadius: CGFloat, caption: String = "") {
         items = words
         titles = []
         itemWidths = []
@@ -81,6 +88,16 @@ final class SuggestionBarView: NSView {
         pickedIndex = nil
         hoveredIndex = nil
         pressedIndex = nil
+        self.caption = caption
+        captionWidth = 0
+        if !caption.isEmpty {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
+                .foregroundColor: NSColor(white: 1, alpha: 0.5),
+            ]
+            let size = (caption as NSString).size(withAttributes: attributes)
+            captionWidth = ceil(size.width) + itemPadding * 2
+        }
 
         layer?.cornerRadius = min(cornerRadius, bounds.height / 2)
         layer?.maskedCorners = dockedAbove
@@ -125,26 +142,27 @@ final class SuggestionBarView: NSView {
     // MARK: - Geometry
 
     private var maxOffset: CGFloat {
-        max(0, contentWidth + sidePadding * 2 - bounds.width)
+        max(0, contentWidth + sidePadding * 2 + captionWidth - bounds.width)
     }
 
     private func clampOffset(_ x: CGFloat) -> CGFloat { min(max(0, x), maxOffset) }
 
     /// A candidate's pill in view coordinates (its text sits inside it).
     private func itemRect(_ i: Int) -> NSRect {
-        var x = sidePadding
+        var x = sidePadding + captionWidth
         for j in 0..<i { x += itemWidths[j] + itemSpacing }
         return NSRect(x: x - scrollOffset, y: 0, width: itemWidths[i], height: bounds.height)
     }
 
     private func itemIndex(at point: NSPoint) -> Int? {
+        guard point.x >= sidePadding + captionWidth - scrollOffset else { return nil }
         for i in itemWidths.indices where itemRect(i).contains(point) { return i }
         return nil
     }
 
     /// Scroll just enough to bring a candidate fully into view.
     private func scrollToShow(_ i: Int) {
-        var x = sidePadding
+        var x = sidePadding + captionWidth
         for j in 0..<i { x += itemWidths[j] + itemSpacing }
         let w = itemWidths[i]
         if x - sidePadding < scrollOffset { scrollOffset = clampOffset(x - sidePadding) }
@@ -159,6 +177,16 @@ final class SuggestionBarView: NSView {
         guard !titles.isEmpty else { return }
         let pillHeight = max(0, bounds.height - 6)
         let pillRadius = min(6, pillHeight / 2)
+        if !caption.isEmpty {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
+                .foregroundColor: NSColor(white: 1, alpha: 0.5),
+            ]
+            let size = (caption as NSString).size(withAttributes: attributes)
+            (caption as NSString).draw(at: NSPoint(x: sidePadding,
+                                                   y: (bounds.height - size.height) / 2),
+                                      withAttributes: attributes)
+        }
         for i in titles.indices {
             let rect = itemRect(i)
             guard rect.maxX >= 0, rect.minX <= bounds.width else { continue }
