@@ -59,8 +59,8 @@ extension NSColor {
 /// An NSButton that shows a pointing-hand cursor on hover.
 final class PointerButton: NSButton {
     private var tracking: NSTrackingArea?
-    override init(frame frameRect: NSRect) { super.init(frame: frameRect); installDirectTouchTap() }
-    required init?(coder: NSCoder) { super.init(coder: coder); installDirectTouchTap() }
+    override init(frame frameRect: NSRect) { super.init(frame: frameRect) }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking = tracking { removeTrackingArea(tracking) }
@@ -76,26 +76,24 @@ final class PointerButton: NSButton {
 
 final class CustomStatusBar: NSView {
 
-    /// Top-left settings entry, next to the Chinese layout buttons.
+    enum Tool { case settings, keyboard, emoji, appSwitcher, clipboard }
+
     private let settingsBtn = PointerButton()
-    private let nineLayoutBtn = NSButton()
-    private let pinyinLayoutBtn = NSButton()
-    /// Opens the running-applications panel; the compact 九宫格 / 26-key
-    /// layouts have no room for the dedicated key the full layout carries.
+    private let keyboardBtn = PointerButton()
+    private let emojiBtn = PointerButton()
     private let appSwitcherBtn = PointerButton()
+    private let clipboardBtn = PointerButton()
     private let minimizeBtn = PointerButton()
-    /// Chosen from the top bar: the 九宫格 or the 26-key pinyin keyboard.
-    var onSelectChineseLayout: ((UUID) -> Void)?
-    /// Open the settings window from the keyboard's own top-left gear.
-    var onOpenSettings: (() -> Void)?
-    /// Open / close the running-applications panel from the top bar.
-    var onOpenAppSwitcher: (() -> Void)?
-    /// Shown while the app is not yet allowed under Accessibility — the keys
-    /// would light up but type nothing. Tapping it opens the exact pane of
-    /// System Settings where the switch is.
     private let permissionBtn = PointerButton()
+
+    var onOpenSettings: (() -> Void)?
+    var onOpenKeyboardMenu: (() -> Void)?
+    var onOpenEmoji: (() -> Void)?
+    var onOpenAppSwitcher: (() -> Void)?
+    var onOpenClipboard: (() -> Void)?
+
     private var permissionTimer: Timer?
-    private var touchDragger: TouchWindowDragger?
+    private var selectedChineseLayoutID: UUID = KeyboardLayout.nineKeyID
 
     override init(frame: NSRect) { super.init(frame: frame); setup() }
     required init?(coder: NSCoder) { super.init(coder: coder); setup() }
@@ -108,114 +106,96 @@ final class CustomStatusBar: NSView {
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
-        setupSettingsButton()
-        setupChineseLayoutButtons()
-        setupAppSwitcherButton()
+        setupToolButton(settingsBtn, symbol: "gearshape.fill", label: "设置", action: #selector(settingsTapped))
+        setupToolButton(keyboardBtn, symbol: "keyboard", label: "键盘", action: #selector(keyboardTapped))
+        setupToolButton(emojiBtn, symbol: "face.smiling", label: "表情", action: #selector(emojiTapped))
+        setupToolButton(appSwitcherBtn, symbol: "square.grid.2x2", label: "应用切换", action: #selector(appSwitcherTapped))
+        setupToolButton(clipboardBtn, symbol: "doc.on.clipboard", label: "剪贴板", action: #selector(clipboardTapped))
         setupMinimizeButton()
         setupPermissionButton()
-        touchDragger = TouchWindowDragger(view: self)
-        touchDragger?.install()
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refreshPermission() }
-        RunLoop.main.add(timer, forMode: .common)
-        permissionTimer = timer
-        refreshPermission()
+
         var constraints: [NSLayoutConstraint] = [
             settingsBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             settingsBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
-            settingsBtn.widthAnchor.constraint(equalTo: settingsBtn.heightAnchor),
-            nineLayoutBtn.leadingAnchor.constraint(equalTo: settingsBtn.trailingAnchor, constant: 8),
-            nineLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            nineLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
-            nineLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
-            pinyinLayoutBtn.leadingAnchor.constraint(equalTo: nineLayoutBtn.trailingAnchor, constant: 4),
-            pinyinLayoutBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pinyinLayoutBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
-            pinyinLayoutBtn.widthAnchor.constraint(greaterThanOrEqualToConstant: 36),
-            appSwitcherBtn.leadingAnchor.constraint(equalTo: pinyinLayoutBtn.trailingAnchor, constant: 6),
-            appSwitcherBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            appSwitcherBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.50),
-            appSwitcherBtn.widthAnchor.constraint(equalTo: appSwitcherBtn.heightAnchor),
+            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.64),
+            settingsBtn.widthAnchor.constraint(equalToConstant: 28),
             minimizeBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.5),
             minimizeBtn.widthAnchor.constraint(equalTo: minimizeBtn.heightAnchor, multiplier: 3),
             minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             minimizeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             permissionBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
+            permissionBtn.widthAnchor.constraint(equalToConstant: 24),
             permissionBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
             permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -8),
         ]
+        let tools = [settingsBtn, keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn]
+        for (index, button) in tools.enumerated() where index > 0 {
+            let prev = tools[index - 1]
+            constraints.append(button.leadingAnchor.constraint(equalTo: prev.trailingAnchor, constant: 4))
+            constraints.append(button.centerYAnchor.constraint(equalTo: centerYAnchor))
+            constraints.append(button.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor))
+            constraints.append(button.widthAnchor.constraint(equalTo: settingsBtn.widthAnchor))
+        }
+        constraints.append(clipboardBtn.trailingAnchor.constraint(lessThanOrEqualTo: minimizeBtn.leadingAnchor,
+                                                                  constant: -6))
         NSLayoutConstraint.activate(constraints)
+
+        let recognizer = DirectTouchRecognizer(target: nil, action: nil)
+        recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
+        addGestureRecognizer(recognizer)
+
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refreshPermission() }
+        RunLoop.main.add(timer, forMode: .common)
+        permissionTimer = timer
+        refreshPermission()
     }
 
-    private func setupSettingsButton() {
-        settingsBtn.translatesAutoresizingMaskIntoConstraints = false
-        settingsBtn.isBordered = false
-        settingsBtn.imagePosition = .imageOnly
-        if let image = NSImage(systemSymbolName: "gearshape.fill", accessibilityDescription: "设置") {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            settingsBtn.image = image.withSymbolConfiguration(cfg)
+    private func setupToolButton(_ button: PointerButton, symbol: String, label: String, action: Selector) {
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            button.image = image.withSymbolConfiguration(cfg)
         }
-        settingsBtn.contentTintColor = AppConfig.Colors.barIconTint
-        settingsBtn.target = self
-        settingsBtn.action = #selector(settingsTapped)
-        settingsBtn.toolTip = "设置"
-        settingsBtn.setAccessibilityLabel("设置")
-        addSubview(settingsBtn)
+        button.contentTintColor = AppConfig.Colors.barIconTint
+        button.target = self
+        button.action = action
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 5
+        button.layer?.masksToBounds = true
+        addSubview(button)
     }
 
-    @objc private func settingsTapped() { onOpenSettings?() }
-
-    private func setupAppSwitcherButton() {
-        appSwitcherBtn.translatesAutoresizingMaskIntoConstraints = false
-        appSwitcherBtn.isBordered = false
-        appSwitcherBtn.imagePosition = .imageOnly
-        if let image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "应用切换") {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            appSwitcherBtn.image = image.withSymbolConfiguration(cfg)
-        }
-        appSwitcherBtn.contentTintColor = AppConfig.Colors.barIconTint
-        appSwitcherBtn.target = self
-        appSwitcherBtn.action = #selector(appSwitcherTapped)
-        appSwitcherBtn.toolTip = "应用切换"
-        appSwitcherBtn.setAccessibilityLabel("应用切换")
-        addSubview(appSwitcherBtn)
-    }
-
-    @objc private func appSwitcherTapped() { onOpenAppSwitcher?() }
-
-    private func setupChineseLayoutButtons() {
-        for (button, title, action) in [
-            (nineLayoutBtn, "9键", #selector(nineLayoutTapped)),
-            (pinyinLayoutBtn, "26键", #selector(pinyinLayoutTapped)),
-        ] {
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.title = title
-            button.isBordered = false
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 5
-            button.layer?.masksToBounds = true
-            button.font = NSFont.systemFont(ofSize: 11, weight: .medium)
-            button.target = self
-            button.action = action
-            addSubview(button)
-        }
-        setChineseLayout(KeyboardLayout.nineKeyID)
-    }
-
-    /// Light the button of the Chinese pinyin keyboard currently chosen.
-    func setChineseLayout(_ id: UUID) {
-        let selected = id == KeyboardLayout.pinyin26ID ? pinyinLayoutBtn : nineLayoutBtn
-        for button in [nineLayoutBtn, pinyinLayoutBtn] {
-            let on = button === selected
-            button.layer?.backgroundColor = (on
-                ? NSColor.systemBlue.withAlphaComponent(0.75)
-                : AppConfig.Colors.layoutChipBg).cgColor
+    /// Light the tool whose full-area panel is open.
+    func setActiveTool(_ tool: Tool?) {
+        let pairs: [(Tool, PointerButton)] = [
+            (.settings, settingsBtn), (.keyboard, keyboardBtn), (.emoji, emojiBtn),
+            (.appSwitcher, appSwitcherBtn), (.clipboard, clipboardBtn),
+        ]
+        for (kind, button) in pairs {
+            let on = kind == tool
+            button.layer?.backgroundColor = on
+                ? NSColor.systemBlue.withAlphaComponent(0.78).cgColor
+                : NSColor.clear.cgColor
             button.contentTintColor = on ? .white : AppConfig.Colors.barIconTint
         }
     }
 
-    @objc private func nineLayoutTapped() { onSelectChineseLayout?(KeyboardLayout.nineKeyID) }
-    @objc private func pinyinLayoutTapped() { onSelectChineseLayout?(KeyboardLayout.pinyin26ID) }
+    func setChineseLayout(_ id: UUID) {
+        selectedChineseLayoutID = id
+        let name = id == KeyboardLayout.pinyin26ID ? "全键盘拼音" : "九宫格拼音"
+        keyboardBtn.toolTip = "键盘（当前：\(name)）"
+        keyboardBtn.setAccessibilityLabel(keyboardBtn.toolTip)
+    }
+
+    @objc private func settingsTapped() { onOpenSettings?() }
+    @objc private func keyboardTapped() { onOpenKeyboardMenu?() }
+    @objc private func emojiTapped() { onOpenEmoji?() }
+    @objc private func appSwitcherTapped() { onOpenAppSwitcher?() }
+    @objc private func clipboardTapped() { onOpenClipboard?() }
 
     private func setupMinimizeButton() {
         minimizeBtn.isBordered             = false
@@ -225,6 +205,7 @@ final class CustomStatusBar: NSView {
         minimizeBtn.layer?.masksToBounds   = true
         minimizeBtn.translatesAutoresizingMaskIntoConstraints = false
         minimizeBtn.title = ""
+        minimizeBtn.toolTip = "隐藏键盘"
         minimizeBtn.target = self
         minimizeBtn.action = #selector(minimizeTapped)
         addSubview(minimizeBtn)
@@ -239,9 +220,16 @@ final class CustomStatusBar: NSView {
         permissionBtn.layer?.backgroundColor = NSColor.systemRed.cgColor
         permissionBtn.layer?.masksToBounds   = true
         permissionBtn.translatesAutoresizingMaskIntoConstraints = false
-        permissionBtn.title = "⚠ 需开启辅助功能"
-        permissionBtn.font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        permissionBtn.isBordered = false
+        permissionBtn.imagePosition = .imageOnly
+        permissionBtn.title = ""
+        if let image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                               accessibilityDescription: "需开启辅助功能") {
+            permissionBtn.image = image.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
+        }
         permissionBtn.contentTintColor = .white
+        permissionBtn.setAccessibilityLabel("需开启辅助功能")
         permissionBtn.target = self
         permissionBtn.action = #selector(permissionTapped)
         permissionBtn.toolTip = "点这里去「系统设置 → 隐私与安全性 → 辅助功能」打开 PadKeyboard 的开关"
@@ -249,28 +237,159 @@ final class CustomStatusBar: NSView {
     }
 
     private func refreshPermission() {
-        permissionBtn.isHidden = AXIsProcessTrusted()
+        let trusted = AXIsProcessTrusted()
+        permissionBtn.isHidden = trusted
+        for button in [keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn] {
+            button.isHidden = !trusted
+        }
     }
 
     @objc private func permissionTapped() {
         KeySender.openAccessibilitySettings()
     }
 
-    private var dragStart: NSPoint = .zero
-    private var winOrigin: NSPoint = .zero
-    override func mouseDown(with event: NSEvent) {
-        dragStart = NSEvent.mouseLocation
-        winOrigin = window?.frame.origin ?? .zero
-    }
-    override func mouseDragged(with event: NSEvent) {
-        guard let window = window else { return }
-        KeyButton.isDraggingWindow = true
-        let now = NSEvent.mouseLocation
-        window.setFrameOrigin(NSPoint(x: winOrigin.x + now.x - dragStart.x, y: winOrigin.y + now.y - dragStart.y))
-        NSCursor.closedHand.set()
-    }
-    override func mouseUp(with event: NSEvent) { KeyButton.isDraggingWindow = false; NSCursor.arrow.set() }
+    // MARK: Drag / tap handling for the whole bar
+
+    private var pressedControl: NSControl?
+    private var mouseIsDown = false
+    private var mouseDidDrag = false
+    private var dragStartScreen: NSPoint = .zero
+    private var dragStartOrigin: NSPoint = .zero
+    private let dragThreshold: CGFloat = 4
+
+    private var trackedTouch: Any?
+    private var touchDidDrag = false
+    private var touchStartScreen: NSPoint = .zero
+    private var touchStartOrigin: NSPoint = .zero
+    private var touchPressedControl: NSControl?
+
+    override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
+
+    /// Claim the bar — buttons included — so a press can turn into a window
+    /// drag once it moves past the threshold. A click still presses the
+    /// control underneath the press point.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview else { return bounds.contains(point) ? self : nil }
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
+    }
+
+    private func control(at point: NSPoint) -> NSControl? {
+        guard bounds.contains(point) else { return nil }
+        for sibling in subviews.reversed() where !sibling.isHidden && sibling.alphaValue > 0.01 {
+            if let hit = sibling.hitTest(point), let control = hit as? NSControl, control.isEnabled {
+                return control
+            }
+        }
+        return nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseIsDown = true
+        mouseDidDrag = false
+        dragStartScreen = NSEvent.mouseLocation
+        dragStartOrigin = window?.frame.origin ?? .zero
+        pressedControl = control(at: convert(event.locationInWindow, from: nil))
+        pressedControl?.highlight(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard mouseIsDown, let window else { return }
+        let now = NSEvent.mouseLocation
+        let dx = now.x - dragStartScreen.x
+        let dy = now.y - dragStartScreen.y
+        if !mouseDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
+            mouseDidDrag = true
+            pressedControl?.highlight(false)
+            KeyButton.isDraggingWindow = true
+            NSCursor.closedHand.set()
+        }
+        if mouseDidDrag {
+            window.setFrameOrigin(NSPoint(x: dragStartOrigin.x + dx, y: dragStartOrigin.y + dy))
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard mouseIsDown else { return }
+        mouseIsDown = false
+        let control = pressedControl
+        pressedControl = nil
+        control?.highlight(false)
+        if mouseDidDrag {
+            mouseDidDrag = false
+            KeyButton.isDraggingWindow = false
+            KeyButton.lastWindowDragEnd = Date()
+            NSCursor.arrow.set()
+        } else {
+            control?.performClick(nil)
+        }
+    }
+
+    private func isTracked(_ touch: NSTouch) -> Bool {
+        guard let trackedTouch else { return false }
+        return (trackedTouch as AnyObject).isEqual(touch.identity as AnyObject)
+    }
+
+    private func localPoint(for touch: NSTouch) -> NSPoint {
+        let screen = touchScreenPoint(touch, in: self)
+        guard let window else { return .zero }
+        return convert(window.convertPoint(fromScreen: screen), from: nil)
+    }
+
+    private func handleTouch(_ event: NSEvent) {
+        if trackedTouch != nil {
+            let ended = event.touches(matching: .ended, in: nil)
+            let cancelled = event.touches(matching: .cancelled, in: nil)
+            if ended.union(cancelled).contains(where: isTracked) {
+                finishTouch(cancelled: cancelled.contains(where: isTracked))
+            } else if let touch = event.touches(matching: [.moved, .stationary], in: nil).first(where: isTracked) {
+                moveTouch(touch)
+            }
+            return
+        }
+        if let touch = event.touches(matching: .began, in: nil).first {
+            trackedTouch = touch.identity
+            touchDidDrag = false
+            touchStartScreen = touchScreenPoint(touch, in: self)
+            touchStartOrigin = window?.frame.origin ?? .zero
+            touchPressedControl = control(at: localPoint(for: touch))
+            touchPressedControl?.highlight(true)
+        }
+    }
+
+    private func moveTouch(_ touch: NSTouch) {
+        guard let window else { return }
+        let now = touchScreenPoint(touch, in: self)
+        let dx = now.x - touchStartScreen.x
+        let dy = now.y - touchStartScreen.y
+        if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
+            touchDidDrag = true
+            touchPressedControl?.highlight(false)
+            KeyButton.isDraggingWindow = true
+            NSCursor.closedHand.set()
+        }
+        if touchDidDrag {
+            window.setFrameOrigin(NSPoint(x: touchStartOrigin.x + dx, y: touchStartOrigin.y + dy))
+        }
+    }
+
+    private func finishTouch(cancelled: Bool) {
+        let wasDrag = touchDidDrag
+        let control = touchPressedControl
+        trackedTouch = nil
+        touchDidDrag = false
+        touchPressedControl = nil
+        control?.highlight(false)
+        if wasDrag {
+            KeyButton.isDraggingWindow = false
+            KeyButton.lastWindowDragEnd = Date()
+            NSCursor.arrow.set()
+        } else if !cancelled {
+            control?.performClick(nil)
+        }
+    }
 }
 
 // MARK: - DragHandle
@@ -1929,6 +2048,15 @@ class ViewController: NSViewController {
         setupResizeHandles()
         buildKeyboard()
         refreshForCurrentLayout()
+        if !clipboardStarted {
+            clipboardStarted = true
+            clipboardStore.onChange = { [weak self] items in
+                guard let self, self.activeAreaPanel == .clipboard,
+                      let panel = self.areaPanelView as? ClipboardPanelView else { return }
+                panel.setItems(items)
+            }
+            clipboardStore.start()
+        }
         observeInputSourceChanges()
         observeKeyboardMove()
         installClickDismissMonitors()
@@ -1992,6 +2120,7 @@ class ViewController: NSViewController {
         langSwitchButtons = []
         characterButtons = []
         actionsByID = [:]
+        areaPanelView = nil
 
         let size       = keyboardSize  // compute once
         let symbolSize = keyFontSizePrimary * 0.85
@@ -2009,12 +2138,16 @@ class ViewController: NSViewController {
                 height: customStatusBarHeight
             ))
             statusBar.setChineseLayout(isChineseSideLayout ? layout.id : currentChineseLayoutID)
-            statusBar.onSelectChineseLayout = { [weak self] id in self?.chooseChineseLayout(id) }
+            statusBar.setActiveTool(activePanelTool)
             statusBar.onOpenSettings = { (NSApp.delegate as? AppDelegate)?.openSettings() }
+            statusBar.onOpenKeyboardMenu = { [weak self] in self?.toggleAreaPanel(.keyboard) }
+            statusBar.onOpenEmoji = { [weak self] in self?.toggleAreaPanel(.emoji) }
             statusBar.onOpenAppSwitcher = { [weak self] in
                 guard let self else { return }
+                self.closeAreaPanel()
                 self.appSwitcher.toggle(settings: self.settings, scale: self.scale, over: self.view.window)
             }
+            statusBar.onOpenClipboard = { [weak self] in self?.toggleAreaPanel(.clipboard) }
             view.addSubview(statusBar)
         }
 
@@ -2171,6 +2304,7 @@ class ViewController: NSViewController {
             view.addSubview(strip)
         }
         layoutResizeHandles(size: size)
+        if activeAreaPanel != nil { installAreaPanel() }
         updateCompactLanguageSwitchFace()
     }
 
@@ -2185,6 +2319,123 @@ class ViewController: NSViewController {
             KeySender.sendText(symbol)
             refreshSuggestions()
         }
+    }
+
+    // MARK: - Full-keyboard-area panels (keyboard / emoji / clipboard)
+
+    private var activePanelTool: CustomStatusBar.Tool? {
+        switch activeAreaPanel {
+        case .keyboard:  return .keyboard
+        case .emoji:     return .emoji
+        case .clipboard: return .clipboard
+        case .none:      return nil
+        }
+    }
+
+    private func areaPanelFrame() -> NSRect {
+        let size = keyboardSize
+        let topHeight = (AppConfig.useCustomTitleBar && settings.topBarShow) ? customStatusBarHeight : 0
+        return NSRect(x: 0, y: dragBarHeight, width: size.width,
+                      height: max(0, size.height - dragBarHeight - topHeight))
+    }
+
+    private func updateStatusBarTool() {
+        view.subviews.compactMap { $0 as? CustomStatusBar }.first?.setActiveTool(activePanelTool)
+    }
+
+    private func toggleAreaPanel(_ kind: KeyboardAreaPanelKind) {
+        if activeAreaPanel == kind { closeAreaPanel() } else { openAreaPanel(kind) }
+    }
+
+    private func openAreaPanel(_ kind: KeyboardAreaPanelKind) {
+        activeAreaPanel = kind
+        installAreaPanel()
+    }
+
+    private func closeAreaPanel() {
+        activeAreaPanel = nil
+        areaPanelView?.removeFromSuperview()
+        areaPanelView = nil
+        updateStatusBarTool()
+    }
+
+    private func installAreaPanel() {
+        areaPanelView?.removeFromSuperview()
+        areaPanelView = nil
+        guard let kind = activeAreaPanel else {
+            updateStatusBarTool()
+            return
+        }
+        let frame = areaPanelFrame()
+        let panel: AreaPanelView
+        switch kind {
+        case .keyboard:
+            let chooser = KeyboardTypePanelView(frame: frame,
+                                                selectedID: currentChineseLayoutID)
+            chooser.onSelect = { [weak self] id in
+                guard let self else { return }
+                self.activeAreaPanel = nil
+                self.areaPanelView = nil
+                self.chooseChineseLayout(id)
+            }
+            panel = chooser
+        case .emoji:
+            let emoji = EmojiPanelView(frame: frame)
+            emoji.onSelect = { [weak self] text in
+                self?.insertAreaPanelText(text, close: false)
+            }
+            panel = emoji
+        case .clipboard:
+            let clip = ClipboardPanelView(frame: frame,
+                                          items: clipboardStore.items,
+                                          phrases: settings.savedPhrases)
+            clip.onClose = { [weak self] in self?.closeAreaPanel() }
+            clip.onInsert = { [weak self] text in
+                self?.insertAreaPanelText(text, close: true)
+            }
+            clip.onDeleteClipboard = { [weak self] index in
+                self?.clipboardStore.remove(at: index) ?? []
+            }
+            clip.onClearClipboard = { [weak self] in
+                self?.clipboardStore.clear() ?? []
+            }
+            clip.onDeletePhrases = { [weak self] index in
+                guard let self else { return [] }
+                var list = self.settings.savedPhrases
+                guard list.indices.contains(index) else { return list }
+                list.remove(at: index)
+                self.applySavedPhrases(list)
+                return list
+            }
+            clip.onClearPhrases = { [weak self] in
+                guard let self else { return [] }
+                self.applySavedPhrases([])
+                return []
+            }
+            clip.onAddPhrase = { [weak self] text in
+                guard let self else { return [] }
+                var list = self.settings.savedPhrases
+                if !list.contains(text) { list.insert(text, at: 0) }
+                self.applySavedPhrases(list)
+                return list
+            }
+            panel = clip
+        }
+        panel.frame = frame
+        panel.autoresizingMask = [.width, .height]
+        view.addSubview(panel)
+        areaPanelView = panel
+        updateStatusBarTool()
+    }
+
+    private func insertAreaPanelText(_ text: String, close: Bool) {
+        if nineKeySession.isComposing || pinyinSession.isComposing {
+            resetComposingInput()
+        }
+        autoSpacePending = false
+        KeySender.sendText(text)
+        refreshSuggestions()
+        if close { closeAreaPanel() }
     }
 
     // MARK: - Context menu
@@ -2357,7 +2608,7 @@ class ViewController: NSViewController {
         // 重输：清空还没上屏的拼音与候选栏（九宫格上由 handleNineKey 先接走）。
         if key == Command.clearComposing.rawValue { resetComposingInput(); return true }
         // 123 页的 😊：在候选条位置弹一排 emoji，点一下直接上屏。
-        if key == Command.emoji.rawValue { showEmojiStrip(); return true }
+        if key == Command.emoji.rawValue { openAreaPanel(.emoji); return true }
 
         if key == "HideKeyboard" {
             (NSApp.delegate as? AppDelegate)?.hideKeyboard()
@@ -2947,6 +3198,12 @@ class ViewController: NSViewController {
     /// panel, which cannot restore minimised windows — see `AppSwitcherPanel`.
     private let appSwitcher = AppSwitcherPanel()
 
+    /// Recent clipboard strings and the panel currently covering the keys.
+    private let clipboardStore = ClipboardStore()
+    private var clipboardStarted = false
+    private var activeAreaPanel: KeyboardAreaPanelKind?
+    private var areaPanelView: AreaPanelView?
+
     /// The list the last Show Phrases key pressed holds, shown again when
     /// the keyboard moves.
     private var greetingPhrases: [String] = []
@@ -2959,19 +3216,6 @@ class ViewController: NSViewController {
         // up under the pointer, like a prediction's untyped part. It used to be
         // drawn bright throughout, which glared beside the predictions.
         showBalloon(phrases, prefixLength: 0, greetings: true)
-    }
-
-    /// The 😊 key of the 123 page offers these in the candidate strip; a click
-    /// types the one picked. Like the candidates, the strip swipes along them.
-    private static let emojiChoices: [String] = [
-        "😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😅",
-        "😢", "😭", "😡", "😱", "😴", "🥰", "😉", "😋", "🤗", "🙄",
-        "👍", "👎", "👌", "🙏", "👏", "💪", "❤️", "💔", "🎉", "🔥",
-        "🌸", "🌟", "✨", "🍎", "🍺", "☕", "🍜", "🎵", "📱", "💤",
-    ]
-
-    private func showEmojiStrip() {
-        showBalloon(Self.emojiChoices, prefixLength: 0, greetings: true)
     }
 
     /// Show the candidate strip: one row of words along the keyboard's top
