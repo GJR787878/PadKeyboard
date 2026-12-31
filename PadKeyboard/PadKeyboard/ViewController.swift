@@ -117,16 +117,16 @@ final class CustomStatusBar: NSView {
         var constraints: [NSLayoutConstraint] = [
             settingsBtn.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             settingsBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.64),
-            settingsBtn.widthAnchor.constraint(equalToConstant: 28),
-            minimizeBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.5),
-            minimizeBtn.widthAnchor.constraint(equalTo: minimizeBtn.heightAnchor, multiplier: 3),
+            settingsBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.74),
+            settingsBtn.widthAnchor.constraint(equalToConstant: 32),
+            minimizeBtn.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor),
+            minimizeBtn.widthAnchor.constraint(equalToConstant: 30),
             minimizeBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            minimizeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            permissionBtn.heightAnchor.constraint(equalTo: heightAnchor, multiplier: 0.55),
-            permissionBtn.widthAnchor.constraint(equalToConstant: 24),
+            minimizeBtn.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            permissionBtn.heightAnchor.constraint(equalTo: settingsBtn.heightAnchor),
+            permissionBtn.widthAnchor.constraint(equalToConstant: 26),
             permissionBtn.centerYAnchor.constraint(equalTo: centerYAnchor),
-            permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -8),
+            permissionBtn.trailingAnchor.constraint(equalTo: minimizeBtn.leadingAnchor, constant: -4),
         ]
         let tools = [settingsBtn, keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn]
         for (index, button) in tools.enumerated() where index > 0 {
@@ -155,7 +155,7 @@ final class CustomStatusBar: NSView {
         button.isBordered = false
         button.imagePosition = .imageOnly
         if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+            let cfg = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)
             button.image = image.withSymbolConfiguration(cfg)
         }
         button.contentTintColor = AppConfig.Colors.barIconTint
@@ -164,8 +164,9 @@ final class CustomStatusBar: NSView {
         button.toolTip = label
         button.setAccessibilityLabel(label)
         button.wantsLayer = true
-        button.layer?.cornerRadius = 5
+        button.layer?.cornerRadius = 13
         button.layer?.masksToBounds = true
+        button.layer?.backgroundColor = AppConfig.Colors.layoutChipBg.darkCGColor
         addSubview(button)
     }
 
@@ -179,7 +180,7 @@ final class CustomStatusBar: NSView {
             let on = kind == tool
             button.layer?.backgroundColor = on
                 ? NSColor.systemBlue.withAlphaComponent(0.78).cgColor
-                : NSColor.clear.cgColor
+                : AppConfig.Colors.layoutChipBg.darkCGColor
             button.contentTintColor = on ? .white : AppConfig.Colors.barIconTint
         }
     }
@@ -199,13 +200,20 @@ final class CustomStatusBar: NSView {
 
     private func setupMinimizeButton() {
         minimizeBtn.isBordered             = false
+        minimizeBtn.imagePosition          = .imageOnly
         minimizeBtn.wantsLayer             = true
-        minimizeBtn.layer?.cornerRadius    = 6
-        minimizeBtn.layer?.backgroundColor = NSColor.systemYellow.cgColor
+        minimizeBtn.layer?.cornerRadius    = 13
+        minimizeBtn.layer?.backgroundColor = AppConfig.Colors.layoutChipBg.darkCGColor
         minimizeBtn.layer?.masksToBounds   = true
         minimizeBtn.translatesAutoresizingMaskIntoConstraints = false
         minimizeBtn.title = ""
+        if let image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "隐藏键盘") {
+            minimizeBtn.image = image.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        }
+        minimizeBtn.contentTintColor = AppConfig.Colors.barIconTint
         minimizeBtn.toolTip = "隐藏键盘"
+        minimizeBtn.setAccessibilityLabel("隐藏键盘")
         minimizeBtn.target = self
         minimizeBtn.action = #selector(minimizeTapped)
         addSubview(minimizeBtn)
@@ -216,8 +224,8 @@ final class CustomStatusBar: NSView {
     private func setupPermissionButton() {
         permissionBtn.isBordered             = false
         permissionBtn.wantsLayer             = true
-        permissionBtn.layer?.cornerRadius    = 6
-        permissionBtn.layer?.backgroundColor = NSColor.systemRed.cgColor
+        permissionBtn.layer?.cornerRadius    = 12
+        permissionBtn.layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.88).cgColor
         permissionBtn.layer?.masksToBounds   = true
         permissionBtn.translatesAutoresizingMaskIntoConstraints = false
         permissionBtn.isBordered = false
@@ -1974,6 +1982,15 @@ class ViewController: NSViewController {
                 settingsStore.save(settings)
             }
         }
+        // The top bar now hosts both the tools and the candidate strip; raise
+        // older installs that still carry the old 28 pt default.
+        if !UserDefaults.standard.bool(forKey: "padKeyboardRaisedTopBarApplied") {
+            UserDefaults.standard.set(true, forKey: "padKeyboardRaisedTopBarApplied")
+            if settings.topBarHeight < 36 {
+                settings.topBarHeight = 36
+                settingsStore.save(settings)
+            }
+        }
         AppConfig.Capture.hidden = settings.hideFromCapture
         window.sharingType = AppConfig.Capture.sharingType
         layoutStore.setAsideUnreadable()
@@ -2148,6 +2165,7 @@ class ViewController: NSViewController {
                 self.appSwitcher.toggle(settings: self.settings, scale: self.scale, over: self.view.window)
             }
             statusBar.onOpenClipboard = { [weak self] in self?.toggleAreaPanel(.clipboard) }
+            statusBar.isHidden = !currentSuggestions.isEmpty
             view.addSubview(statusBar)
         }
 
@@ -3234,16 +3252,25 @@ class ViewController: NSViewController {
             return
         }
         let panel = ensureSuggestionPanel()
-        let size = NSSize(width: keyboard.frame.width, height: suggestionRowHeight)
-        let dockedAbove = positionSuggestionPanel(panel, relativeTo: keyboard, size: size)
+        let embedded = AppConfig.useCustomTitleBar && settings.topBarShow
+        let size = NSSize(width: keyboard.frame.width,
+                          height: embedded ? customStatusBarHeight : suggestionRowHeight)
+        let dockedAbove = positionSuggestionPanel(panel, relativeTo: keyboard, size: size, embedded: embedded)
         // Arrow keys walk the candidates left to right (↓/→ forwards, ↑/← back).
         balloonCursor.reset(rows: items.count, below: true)
         (panel.contentView as? SuggestionBarView)?.setSuggestions(
             items, prefixLength: prefixLength,
             dockedAbove: dockedAbove,
             cornerRadius: AppConfig.Layout.keyCornerRadius * scale,
-            caption: caption)
+            caption: caption,
+            embeddedInTopBar: embedded)
         panel.order(.above, relativeTo: keyboard.windowNumber)
+        setTopBarCoveredByCandidates(embedded)
+    }
+
+    /// Hide the tool icons while the candidate strip takes over the top bar.
+    private func setTopBarCoveredByCandidates(_ covered: Bool) {
+        view.subviews.compactMap { $0 as? CustomStatusBar }.forEach { $0.isHidden = covered }
     }
 
     /// Which candidate of the strip the arrow keys have chosen
@@ -3294,6 +3321,7 @@ class ViewController: NSViewController {
         balloonCursor.reset(rows: 0, below: balloonCursor.below)
         currentSuggestions = []
         suggestionPanel?.orderOut(nil)
+        setTopBarCoveredByCandidates(false)
     }
 
     /// Dismiss the suggestion balloon when the user clicks away from the keys —
@@ -3364,8 +3392,16 @@ class ViewController: NSViewController {
     /// it docks under the keyboard's bottom edge instead. Returns true when
     /// docked above (so the top corners round and the bottom stays square).
     @discardableResult
-    private func positionSuggestionPanel(_ panel: NSPanel, relativeTo keyboard: NSWindow, size: NSSize) -> Bool {
+    private func positionSuggestionPanel(_ panel: NSPanel, relativeTo keyboard: NSWindow,
+                                        size: NSSize, embedded: Bool) -> Bool {
         let kf = keyboard.frame
+        if embedded {
+            // Same slot as the top toolbar, inside the keyboard's top edge.
+            let frame = NSRect(x: kf.minX, y: kf.maxY - size.height,
+                               width: size.width, height: size.height)
+            panel.setFrame(frame, display: true)
+            return true
+        }
         let visible = (keyboard.screen ?? NSScreen.main)?.visibleFrame ?? kf
         let spaceBelow = kf.minY - visible.minY
         let spaceAbove = visible.maxY - kf.maxY

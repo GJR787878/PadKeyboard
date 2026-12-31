@@ -79,7 +79,8 @@ final class SuggestionBarView: NSView {
     ///   - caption: dimmed text drawn before the first candidate and not
     ///     swiped away with them — it says what the candidates are readings of.
     func setSuggestions(_ words: [String], prefixLength: Int, dockedAbove: Bool,
-                        cornerRadius: CGFloat, caption: String = "") {
+                        cornerRadius: CGFloat, caption: String = "",
+                        embeddedInTopBar: Bool = false) {
         items = words
         titles = []
         itemWidths = []
@@ -99,11 +100,17 @@ final class SuggestionBarView: NSView {
             captionWidth = ceil(size.width) + itemPadding * 2
         }
 
-        layer?.cornerRadius = min(cornerRadius, bounds.height / 2)
-        layer?.maskedCorners = dockedAbove
-            ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
-            : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
+        if embeddedInTopBar {
+            layer?.cornerRadius = 0
+            layer?.maskedCorners = []
+            layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
+        } else {
+            layer?.cornerRadius = min(cornerRadius, bounds.height / 2)
+            layer?.maskedCorners = dockedAbove
+                ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+                : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+            layer?.backgroundColor = AppConfig.Colors.keyboardBg.darkCGColor
+        }
 
         guard !words.isEmpty else { needsDisplay = true; return }
 

@@ -20,7 +20,7 @@ public struct Settings: Codable, Equatable {
     public static let launcherOpacityRange = 20...100
     public static let idleFadeMinutesRange = 1...60
     /// Allowed top-bar height, in points.
-    public static let topBarHeightRange = 20...40
+    public static let topBarHeightRange = 20...60
     /// Allowed bottom-bar (drag handle) height, in points.
     public static let bottomBarHeightRange = 20...40
     /// Allowed drag cooldown, in milliseconds.
@@ -249,7 +249,7 @@ public struct Settings: Codable, Equatable {
                 launcherWidth: Int = 50,
                 launcherOpacityPercent: Int = 100,
                 topBarShow: Bool = true,
-                topBarHeight: Int = 28,
+                topBarHeight: Int = 36,
                 bottomBarShow: Bool = true,
                 bottomBarHeight: Int = 28,
                 dragToMove: Bool = true,
@@ -402,7 +402,7 @@ public struct Settings: Codable, Equatable {
         self.launcherWidth = Settings.clampLauncherWidth(try c.decodeIfPresent(Int.self, forKey: .launcherWidth) ?? 50)
         self.launcherOpacityPercent = Settings.clampLauncherOpacity(try c.decodeIfPresent(Int.self, forKey: .launcherOpacityPercent) ?? 100)
         self.topBarShow = try c.decodeIfPresent(Bool.self, forKey: .topBarShow) ?? true
-        self.topBarHeight = Settings.clampTopBarHeight(try c.decodeIfPresent(Int.self, forKey: .topBarHeight) ?? 28)
+        self.topBarHeight = Settings.clampTopBarHeight(try c.decodeIfPresent(Int.self, forKey: .topBarHeight) ?? 36)
         self.bottomBarShow = try c.decodeIfPresent(Bool.self, forKey: .bottomBarShow) ?? true
         self.bottomBarHeight = Settings.clampBottomBarHeight(try c.decodeIfPresent(Int.self, forKey: .bottomBarHeight) ?? 28)
         self.dragToMove = try c.decodeIfPresent(Bool.self, forKey: .dragToMove) ?? true
