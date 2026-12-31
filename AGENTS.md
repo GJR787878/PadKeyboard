@@ -5,7 +5,7 @@
 ## 1. 项目事实（先看这些）
 
 - **仓库**：`https://github.com/GJR787878/PadKeyboard`（独立仓库，不再是 AllyKeyboard 的 fork）
-- **当前版本**：`v2.8`（tag `v2.8`，main HEAD 以 `git log` 为准）
+- **当前版本**：`v1.0.0`（tag `v1.0.0`，main HEAD 以 `git log` 为准）
 - **App**：`PadKeyboard.app`，Bundle ID `com.gjr787878.padkeyboard`，`LSUIElement=YES`（菜单栏后台应用，无 Dock 图标，不抢焦点）
 - **平台**：macOS 26+ 构建 App；`PadKeyboardCore` SwiftPM 包声明 macOS 13+，CI 在 Linux 上也能跑 Core 测试
 - **技术栈**：Swift、AppKit（**不要用 SwiftUI**）、CoreGraphics/Accessibility `AXUIElement`、`NSEvent`/`CGEvent`、`NSWindow`、`ServiceManagement.SMAppService`、`notify(3)`（仅 osk-guard）
@@ -48,7 +48,7 @@ PadKeyboardCore/
   Sources/PadKeyboardCore/Resources/t9_traditional.txt 简繁表
   Tests/PadKeyboardCoreTests/      XCTest（新增/改 Core 逻辑必须补或更新测试）
 scripts/osk-guard/               登录后才生效的 Erhai 键盘模式守卫（C 源码 + plist 模板 + install/uninstall.sh + README）
-tools/                           build_t9_dictionary.py、make-icon.py、AppIcon.svg、build-install.sh、setup-signing.sh、key-monitor.swift
+tools/                           build_t9_dictionary.py、make-icon.py、build-install.sh、setup-signing.sh、key-monitor.swift
 docs/                            INSTALL.md、ARCHITECTURE.md、LAYOUTS.md、layouts-plan.md、images/
 .github/workflows/               core-tests.yml、build-check.yml、release.yml
 README.md                        当前项目主页（中文，v2.8）

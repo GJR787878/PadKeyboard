@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License">
 </p>
 
-> **当前版本：v3.0.1** — 从 [Releases](https://github.com/GJR787878/PadKeyboard/releases/latest) 下载 `PadKeyboard-<版本>.dmg` 或 `.zip`。
+> **当前版本：v1.0.0** — 从 [Releases](https://github.com/GJR787878/PadKeyboard/releases/latest) 下载 `PadKeyboard-<版本>.dmg` 或 `.zip`。
 
 > **English:** PadKeyboard is a native AppKit floating on-screen keyboard for tablets running macOS, featuring a 9-key T9 Chinese IME with syllable segmentation, a 26-key pinyin layout sharing the same lexicon, and a touch/mouse-friendly English and numeric keyboard. Documentation is primarily in Chinese; AI coding agents should start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -25,9 +25,9 @@
 ## 核心特色
 
 - **九宫格 T9 中文输入**：2–9 打拼音，候选栏实时给出词库里的真实词和短语；词库约 90 万条（雾凇拼音 rime-ice + SUBTLEX-CH 词频），支持用户词频学习、8 组模糊音、繁体输出和 6–48 个候选可调。
-- **九宫格「分词」键（v3.0）**：输入数字后，左上角 `@#` 键自动变成「分词」。点它即可手动切分音节，长词、生僻组合也能按自己的意图输入——例如依次按 `64` → **分词** → `426`，候选栏显示 `ni'hao` 与「你好」。
+- **九宫格「分词」键**：输入数字后，左上角 `@#` 键自动变成「分词」。点它即可手动切分音节，长词、生僻组合也能按自己的意图输入——例如依次按 `64` → **分词** → `426`，候选栏显示 `ni'hao` 与「你好」。
 - **26 键全键盘拼音**：在 QWERTY 上直接打拼音字母，复用同一套约 90 万条词库与用户词频；顶栏键盘图标可在「九宫格拼音」与「全键盘拼音」之间随时切换，切换时窗口大小和位置不变。
-- **英文键盘：默认小写 + 双击 Shift 大写锁定（v3.0）**：切到英文默认小写；双击 Shift 锁定大写，Shift 键变为**绿色常亮**；再双击或切到中文后再切回来，恢复默认小写。
+- **英文键盘：默认小写 + 双击 Shift 大写锁定**：切到英文默认小写；双击 Shift 锁定大写，Shift 键变为**绿色常亮**；再双击或切到中文后再切回来，恢复默认小写。
 - **手机式顶栏与候选栏**：设置、键盘切换、表情、应用切换、剪贴板、收起键盘全部图标化并统一圆角外框；开始打字时工具图标让位给候选栏，候选栏嵌入顶栏、圆角与主窗口对齐，候选词间距紧凑。
 - **123 数字页**：取消表情键，把原来位置与换行键合并为**跨两行的大换行键**；数字、符号、空格和删除键更好按。表情入口仍在顶栏图标里。
 - **为触屏与鼠标优化**：直接触摸（NSTouch）支持按键高亮、拖动键盘、滑动候选栏；鼠标点击、悬停、滚轮同样可用；四角外侧热区可等比缩放键盘（50%–250%）。
