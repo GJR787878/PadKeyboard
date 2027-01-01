@@ -15,8 +15,9 @@ final class SymbolScrollColumn: NSView {
     /// Called when a symbol is tapped (not when the column was dragged).
     var onSelect: ((String) -> Void)?
 
-    private let symbols: [String]
-    private let visibleRows: Int
+    private var items: [String]
+    private var rowsPerPage: Int
+    private var selectedIndex: Int?
     private let fontSize: CGFloat
 
     /// How far the content is scrolled up, in points (0 = first row at top).
@@ -37,20 +38,22 @@ final class SymbolScrollColumn: NSView {
     private var touchStartOffset: CGFloat = 0
     private var touchPoint = NSPoint.zero
 
-    // The row height; the three visible rows line up with the keyboard's rows.
+    // The row height; the visible rows line up with the keyboard's rows.
+    // Symbol mode shows three; pinyin combination mode packs up to five so
+    // the readings of one key code fit without scrolling.
     private var itemHeight: CGFloat {
-        bounds.height / CGFloat(max(visibleRows, 1))
+        bounds.height / CGFloat(max(rowsPerPage, 1))
     }
     private var contentHeight: CGFloat {
-        CGFloat(symbols.count) * itemHeight
+        CGFloat(items.count) * itemHeight
     }
     private var maxOffset: CGFloat {
         max(0, contentHeight - bounds.height)
     }
 
     init(frame: NSRect, symbols: [String], visibleRows: Int, fontSize: CGFloat) {
-        self.symbols = symbols
-        self.visibleRows = visibleRows
+        self.items = symbols
+        self.rowsPerPage = visibleRows
         self.fontSize = fontSize
         super.init(frame: frame)
         let recognizer = DirectTouchRecognizer(target: nil, action: nil)
@@ -59,6 +62,31 @@ final class SymbolScrollColumn: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Replace the column's entries — symbols at rest, pinyin combinations
+    /// while composing on the 九宫格. Keeps the scroll position when only the
+    /// selection changes, and starts at the top when the entries change.
+    func setItems(_ newItems: [String], selectedIndex newSelected: Int? = nil,
+                  rowsPerPage newRows: Int? = nil) {
+        let itemsChanged = newItems != items
+        let rowsChanged = newRows.map { $0 != rowsPerPage } ?? false
+        let selectionChanged = newSelected != selectedIndex
+        guard itemsChanged || rowsChanged || selectionChanged else { return }
+        items = newItems
+        selectedIndex = newSelected.flatMap { newItems.indices.contains($0) ? $0 : nil }
+        if let newRows { rowsPerPage = max(1, newRows) }
+        if itemsChanged || rowsChanged {
+            scrollOffset = 0
+            hoveredIndex = nil
+            pressedIndex = nil
+            mouseTracking = false
+            mouseDidDrag = false
+            trackedTouch = nil
+            touchDidDrag = false
+        }
+        clampOffset()
+        needsDisplay = true
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -92,7 +120,7 @@ final class SymbolScrollColumn: NSView {
         let y = point.y + scrollOffset
         guard y >= 0, y < contentHeight else { return nil }
         let i = Int(y / max(itemHeight, 1))
-        return symbols.indices.contains(i) ? i : nil
+        return items.indices.contains(i) ? i : nil
     }
 
     // MARK: - Drawing
@@ -104,30 +132,39 @@ final class SymbolScrollColumn: NSView {
 
         let rowHeight = itemHeight
         let radius = max(4, min(7, bounds.width * 0.18))
-        let font = NSFont.systemFont(ofSize: fontSize, weight: .regular)
+        let baseFont = NSFont.systemFont(ofSize: fontSize, weight: .regular)
         let para = NSMutableParagraphStyle()
         para.alignment = .center
         let gap: CGFloat = 1.5
+        let maxTextWidth = max(bounds.width - 8, 8)
 
-        for (i, symbol) in symbols.enumerated() {
+        for (i, symbol) in items.enumerated() {
             let y = CGFloat(i) * rowHeight - scrollOffset
             let cell = NSRect(x: 0, y: y + gap, width: bounds.width, height: rowHeight - gap * 2)
             guard cell.maxY >= 0, cell.minY <= bounds.height else { continue }
 
+            let selected = selectedIndex == i
             let pressed = pressedIndex == i && !mouseDidDrag && !touchDidDrag
             let hovered = hoveredIndex == i && !mouseDidDrag && !touchDidDrag
-            let background = pressed
-                ? AppConfig.Colors.keyPressed
-                : (hovered ? AppConfig.Colors.keyHover : AppConfig.Colors.keyNormal)
+            let background = selected
+                ? AppConfig.Colors.keyAccent
+                : (pressed ? AppConfig.Colors.keyPressed
+                           : (hovered ? AppConfig.Colors.keyHover : AppConfig.Colors.keyNormal))
             background.setFill()
             NSBezierPath(roundedRect: cell, xRadius: radius, yRadius: radius).fill()
 
+            var font = baseFont
+            var size = (symbol as NSString).size(withAttributes: [.font: font])
+            if size.width > maxTextWidth {
+                let scale = max(0.45, maxTextWidth / size.width)
+                font = NSFont.systemFont(ofSize: fontSize * scale, weight: .regular)
+                size = (symbol as NSString).size(withAttributes: [.font: font])
+            }
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .foregroundColor: pressed ? NSColor.white : AppConfig.Colors.keyText,
+                .foregroundColor: (pressed || selected) ? NSColor.white : AppConfig.Colors.keyText,
                 .paragraphStyle: para,
             ]
-            let size = (symbol as NSString).size(withAttributes: attrs)
             let textRect = NSRect(x: 0, y: cell.midY - size.height / 2,
                                   width: bounds.width, height: size.height)
             (symbol as NSString).draw(in: textRect, withAttributes: attrs)
@@ -214,8 +251,8 @@ final class SymbolScrollColumn: NSView {
         hoveredIndex = index(at: p)
         needsDisplay = true
         NSCursor.arrow.set()
-        if !wasDrag, let i = chosen, symbols.indices.contains(i) {
-            onSelect?(symbols[i])
+        if !wasDrag, let i = chosen, items.indices.contains(i) {
+            onSelect?(items[i])
         }
     }
 
@@ -280,8 +317,8 @@ final class SymbolScrollColumn: NSView {
         pressedIndex = nil
         hoveredIndex = nil
         needsDisplay = true
-        if !wasDrag, !cancelled, let i = chosen, symbols.indices.contains(i) {
-            onSelect?(symbols[i])
+        if !wasDrag, !cancelled, let i = chosen, items.indices.contains(i) {
+            onSelect?(items[i])
         }
     }
 }

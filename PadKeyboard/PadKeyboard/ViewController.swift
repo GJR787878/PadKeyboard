@@ -1903,6 +1903,9 @@ class ViewController: NSViewController {
     /// The 九宫格 top-left 1/@# key. While a word is being composed it turns
     /// into the 分词 key; idle, it is the @# 符号页 key again.
     private var nineKeySegmentButton: KeyButton?
+    /// The 九宫格's left column: symbols at rest, pinyin combinations while a
+    /// word is being composed.
+    private var nineKeyColumn: SymbolScrollColumn?
 
     /// Keys whose label follows the active layout, paired with their keycode.
     private var characterButtons: [(button: KeyButton, keyCode: CGKeyCode)] = []
@@ -2150,6 +2153,7 @@ class ViewController: NSViewController {
         activeModifiers = []
         langSwitchButtons = []
         nineKeySegmentButton = nil
+        nineKeyColumn = nil
         characterButtons = []
         actionsByID = [:]
         areaPanelView = nil
@@ -2338,14 +2342,48 @@ class ViewController: NSViewController {
                 : currentNineKeySymbols
             let strip = SymbolScrollColumn(frame: frame, symbols: symbols, visibleRows: 3,
                                            fontSize: keyFontSizePrimary * 0.8)
-            strip.onSelect = { [weak self] symbol in self?.insertSymbolFromStrip(symbol) }
             strip.identifier = NSUserInterfaceItemIdentifier("SymbolScrollColumn")
+            if layout.id == KeyboardLayout.nineKeyID {
+                nineKeyColumn = strip
+                strip.onSelect = { [weak self] item in self?.nineKeyColumnTapped(item) }
+                updateNineKeyColumn(offer: nineKeySession.offer())
+            } else {
+                strip.onSelect = { [weak self] symbol in self?.insertSymbolFromStrip(symbol) }
+            }
             view.addSubview(strip)
         }
         layoutResizeHandles(size: size)
         if activeAreaPanel != nil { installAreaPanel() }
         updateCompactLanguageSwitchFace()
         updateNineKeySegmentFace()
+    }
+
+    /// A tap in the 九宫格's left column: while composing it picks one of the
+    /// pinyin combinations and filters the candidate strip; at rest it types
+    /// the symbol as before.
+    private func nineKeyColumnTapped(_ item: String) {
+        if nineKeySession.isComposing {
+            nineKeySession.selectReading(item)
+            refreshNineKeyCandidates()
+        } else {
+            insertSymbolFromStrip(item)
+        }
+    }
+
+    /// Keep the 九宫格's left column in step with the session: pinyin
+    /// combinations while composing (the picked one highlighted), symbols at
+    /// rest. Up to five short rows fit the same three-row frame so all
+    /// readings of a syllable — `68` has mu, nu, nv, ou — are visible.
+    private func updateNineKeyColumn(offer: T9Offer) {
+        guard isNineKeyLayout, let column = nineKeyColumn else { return }
+        guard nineKeySession.isComposing else {
+            column.setItems(currentNineKeySymbols, selectedIndex: nil, rowsPerPage: 3)
+            return
+        }
+        let readings = offer.readings
+        let selected = offer.selectedReading.flatMap { readings.firstIndex(of: $0) }
+        let rows = readings.count <= 3 ? 3 : min(max(readings.count, 4), 5)
+        column.setItems(readings, selectedIndex: selected, rowsPerPage: rows)
     }
 
     /// Type a symbol picked from the scrollable left-hand column. On the
@@ -3105,6 +3143,7 @@ class ViewController: NSViewController {
     private func refreshNineKeyCandidates() {
         updateNineKeySegmentFace()
         let offer = nineKeySession.offer()
+        updateNineKeyColumn(offer: offer)
         let caption = settings.t9ShowsPinyin ? offer.pinyin : ""
         guard !offer.candidates.isEmpty || !caption.isEmpty else {
             t9CandidateMode = false
@@ -3129,6 +3168,7 @@ class ViewController: NSViewController {
         t9CandidateMode = false
         hideSuggestions()
         updateNineKeySegmentFace()
+        updateNineKeyColumn(offer: nineKeySession.offer())
     }
 
     /// Handles a key of the 26-key pinyin layout. Returns true when consumed;
@@ -3198,6 +3238,7 @@ class ViewController: NSViewController {
         pinyinCandidateMode = false
         hideSuggestions()
         updateNineKeySegmentFace()
+        if isNineKeyLayout { updateNineKeyColumn(offer: nineKeySession.offer()) }
     }
 
     private func refreshSuggestions() {

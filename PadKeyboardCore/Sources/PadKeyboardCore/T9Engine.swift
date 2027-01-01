@@ -126,6 +126,12 @@ public final class T9Engine {
     /// opening it. Parallel to `keys`.
     private let keyCeilings: [Int]
     private let byDigits: [String: [(text: String, weight: Int, pinyin: String)]]
+    /// Every spelling for each single-syllable digit code, learned from the
+    /// one-character entries while loading, heaviest first. `68` carries
+    /// `mu`, `nu`, `nv`, `ou` — the readings the 九宫格's left column offers
+    /// while composing. `syllableSpelling` keeps just the first of these for
+    /// the candidate strip's caption.
+    private let syllableSpellings: [String: [(pinyin: String, weight: Int)]]
     /// The most common spelling for each single-syllable digit code, learned
     /// from the one-character entries while loading. It turns any run of
     /// digits — even one that is not a dictionary word — into a readable
@@ -139,7 +145,7 @@ public final class T9Engine {
     /// Loads a dictionary written as `digits<TAB>word<TAB>weight[<TAB>pinyin]`.
     public init(dictionary text: String) {
         var map: [String: [(text: String, weight: Int, pinyin: String)]] = [:]
-        var syllables: [String: (pinyin: String, weight: Int)] = [:]
+        var syllables: [String: [String: Int]] = [:]
         var longest = 0
         for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
             let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
@@ -151,19 +157,31 @@ public final class T9Engine {
             if key.count > longest { longest = key.count }
             if word.count == 1, !pinyin.isEmpty, !pinyin.contains(" "),
                pinyin.allSatisfy({ $0 >= "a" && $0 <= "z" }),
-               let digitCode = Self.digits(forPinyin: pinyin),
-               weight > (syllables[digitCode]?.weight ?? -1) {
-                syllables[digitCode] = (pinyin, weight)
+               let digitCode = Self.digits(forPinyin: pinyin) {
+                let previous = syllables[digitCode]?[pinyin] ?? Int.min
+                if weight > previous {
+                    syllables[digitCode, default: [:]][pinyin] = weight
+                }
             }
         }
         for key in map.keys {
             map[key]?.sort { $0.weight != $1.weight ? $0.weight > $1.weight : $0.text < $1.text }
         }
+        var spellings: [String: [(pinyin: String, weight: Int)]] = [:]
+        var top: [String: (pinyin: String, weight: Int)] = [:]
+        for (code, options) in syllables {
+            let ranked = options.map { (pinyin: $0.key, weight: $0.value) }.sorted {
+                $0.weight != $1.weight ? $0.weight > $1.weight : $0.pinyin < $1.pinyin
+            }
+            spellings[code] = ranked
+            if let first = ranked.first { top[code] = first }
+        }
         byDigits = map
         keys = map.keys.sorted()
         keyCeilings = keys.map { map[$0]?.first?.weight ?? 0 }
-        syllableSpelling = syllables
-        maxSyllableLength = syllables.keys.map(\.count).max() ?? 0
+        syllableSpellings = spellings
+        syllableSpelling = top
+        maxSyllableLength = syllableSpelling.keys.map(\.count).max() ?? 0
         maxKeyLength = longest
     }
 
@@ -212,6 +230,135 @@ public final class T9Engine {
         var text = parts.joined(separator: "'")
         if cuts.last == digits.count { text += "'" }
         return text
+    }
+
+    /// Every distinct pinyin reading of `digits` as a combination of real
+    /// syllables, best segmentation first and alphabetical within one shape.
+    /// `68` reads `mu`, `nu`, `nv`, `ou`; `9426` reads `xian` or `xi'an`.
+    /// A divider from 分词 forces a syllable boundary at that digit offset.
+    /// Display strings separate syllables with `'`, ready for the left column;
+    /// a run that cannot be cut into syllables falls back to the old reading.
+    public func pinyinReadings(forDigits digits: String, breaks: [Int] = [],
+                               limit: Int = 24) -> [String] {
+        guard !digits.isEmpty,
+              digits.allSatisfy({ $0 >= "2" && $0 <= "9" }),
+              limit > 0 else { return [] }
+        let cuts = Set(breaks.filter { $0 > 0 && $0 <= digits.count }).sorted()
+        let chars = Array(digits)
+        var chunks: [String] = []
+        var start = 0
+        for cut in cuts where cut < digits.count {
+            if cut > start { chunks.append(String(chars[start..<cut])) }
+            start = cut
+        }
+        if start < chars.count { chunks.append(String(chars[start...])) }
+        guard !chunks.isEmpty else {
+            return [pinyin(forDigits: digits, breaks: breaks) ?? digits]
+        }
+
+        var combined = [""]
+        for chunk in chunks {
+            let pieces = chunkReadings(chunk, limit: limit)
+            var next: [String] = []
+            for prefix in combined {
+                for piece in pieces {
+                    next.append(prefix.isEmpty ? piece : prefix + "'" + piece)
+                }
+            }
+            if next.count > limit * 4 {
+                next = Array(next.prefix(limit * 4))
+            }
+            combined = next
+        }
+        guard !combined.isEmpty else {
+            let fallback = pinyin(forDigits: digits, breaks: breaks) ?? digits
+            return [fallback.replacingOccurrences(of: " ", with: "'")]
+        }
+        var seen = Set<String>()
+        var out: [String] = []
+        for reading in combined where seen.insert(reading).inserted {
+            out.append(reading)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    /// Readings of one uninterrupted run of digits (between two 分词 dividers).
+    private func chunkReadings(_ digits: String, limit: Int) -> [String] {
+        let chars = Array(digits)
+        let n = chars.count
+        guard n > 0 else { return [""] }
+        let cap = max(limit * 4, 64)
+        var best = [[(text: String, score: Int, segmentation: Int)]](repeating: [], count: n + 1)
+        best[0] = [("", 0, 0)]
+        for start in 0..<n {
+            guard !best[start].isEmpty else { continue }
+            best[start] = pruneReadings(best[start], cap: cap)
+            let reach = min(maxSyllableLength, n - start)
+            guard reach >= 1 else { continue }
+            for length in 1...reach {
+                let key = String(chars[start..<(start + length)])
+                guard let options = syllableSpellings[key], !options.isEmpty else { continue }
+                let bonus = length * length * 1_000_000
+                let end = start + length
+                for prefix in best[start] {
+                    for option in options {
+                        let text = prefix.text.isEmpty
+                            ? option.pinyin
+                            : prefix.text + " " + option.pinyin
+                        best[end].append((text: text,
+                                          score: prefix.score + bonus + option.weight,
+                                          segmentation: prefix.segmentation + bonus))
+                    }
+                }
+            }
+        }
+        if best[n].isEmpty {
+            let fallback = pinyinUnbroken(forDigits: digits) ?? digits
+            return [fallback.replacingOccurrences(of: " ", with: "'")]
+        }
+        let ordered = pruneReadings(best[n], cap: cap).sorted {
+            if $0.segmentation != $1.segmentation { return $0.segmentation > $1.segmentation }
+            return $0.text < $1.text
+        }
+        var seen = Set<String>()
+        var out: [String] = []
+        for candidate in ordered {
+            let display = candidate.text.replacingOccurrences(of: " ", with: "'")
+            if seen.insert(display).inserted {
+                out.append(display)
+                if out.count >= limit { break }
+            }
+        }
+        return out
+    }
+
+    private func pruneReadings(_ candidates: [(text: String, score: Int, segmentation: Int)],
+                               cap: Int) -> [(text: String, score: Int, segmentation: Int)] {
+        let ordered = candidates.sorted {
+            if $0.score != $1.score { return $0.score > $1.score }
+            if $0.segmentation != $1.segmentation { return $0.segmentation > $1.segmentation }
+            return $0.text < $1.text
+        }
+        var seen = Set<String>()
+        var out: [(text: String, score: Int, segmentation: Int)] = []
+        for candidate in ordered where seen.insert(candidate.text).inserted {
+            out.append(candidate)
+            if out.count >= cap { break }
+        }
+        return out
+    }
+
+    private static func readingTokens(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { $0 == " " || $0 == "'" })
+            .map(String.init)
+    }
+
+    private static func pinyinTokens(_ pinyin: String) -> [String] {
+        pinyin.lowercased()
+            .split(whereSeparator: { $0 == " " || $0 == "'" })
+            .map(String.init)
     }
 
     private func pinyinUnbroken(forDigits digits: String) -> String? {
@@ -327,8 +474,18 @@ public final class T9Engine {
                            limit: Int = 12,
                            fuzzy: T9FuzzyPinyin = .none,
                            boost: [String: Int] = [:],
-                           breaks: [Int] = []) -> [T9Candidate] {
+                           breaks: [Int] = [],
+                           reading: String? = nil) -> [T9Candidate] {
         guard !digits.isEmpty, digits.allSatisfy({ $0 >= "2" && $0 <= "9" }) else { return [] }
+        // A reading picked in the left column is exact: only words whose own
+        // pinyin syllables match it are offered. Fuzzy spellings are ignored
+        // here because the column lists real readings of the typed digits.
+        if let reading = reading {
+            let wanted = Self.readingTokens(reading)
+            guard !wanted.isEmpty else { return [] }
+            let found = rankedReading(digits, limit: limit, boost: boost, wanted: wanted)
+            return Self.dedupe(found, limit: limit)
+        }
         let wantedBreaks = Set(breaks.filter { $0 > 0 && $0 <= digits.count }).sorted()
         let queries = Self.spellings(of: digits, fuzzy: fuzzy)
         // A fuzzy variant is a guess: it never outranks a real reading.
@@ -392,6 +549,48 @@ public final class T9Engine {
                     text: entry.text, digits: key,
                     weight: Self.score(entry.weight, keyLength: keyLength, typed: typed)
                         - penalty + (boost[entry.text] ?? 0),
+                    pinyin: entry.pinyin))
+            }
+        }
+        found.sort {
+            if $0.weight != $1.weight { return $0.weight > $1.weight }
+            if $0.digits.count != $1.digits.count { return $0.digits.count < $1.digits.count }
+            return $0.text < $1.text
+        }
+        return Array(found.prefix(limit))
+    }
+
+    /// Candidates whose pinyin syllables match a reading chosen in the 九宫格
+    /// left column: exact syllable equality for whole words, or the reading as
+    /// a syllable prefix for words longer than what has been typed. Unlike
+    /// `ranked`, this walks the whole prefix range because the best-scoring
+    /// words of a key may be homophones of another reading (`68` carries 女,
+    /// 木 and 欧 in one key).
+    private func rankedReading(_ digits: String, limit: Int, boost: [String: Int],
+                               wanted: [String]) -> [T9Candidate] {
+        let typed = digits.count
+        var i = lowerBound(digits)
+        guard i < keys.count, keys[i].hasPrefix(digits) else { return [] }
+        var found: [T9Candidate] = []
+        while i < keys.count, keys[i].hasPrefix(digits) {
+            let key = keys[i]
+            i += 1
+            let exact = key.count == typed
+            for entry in (byDigits[key] ?? []) {
+                let tokens = Self.pinyinTokens(entry.pinyin)
+                guard !tokens.isEmpty else { continue }
+                let matches: Bool
+                if exact {
+                    matches = tokens == wanted
+                } else {
+                    matches = tokens.count >= wanted.count
+                        && Array(tokens.prefix(wanted.count)) == wanted
+                }
+                guard matches else { continue }
+                found.append(T9Candidate(
+                    text: entry.text, digits: key,
+                    weight: Self.score(entry.weight, keyLength: key.count, typed: typed)
+                        + (boost[entry.text] ?? 0),
                     pinyin: entry.pinyin))
             }
         }

@@ -31,6 +31,13 @@ final class T9SessionTests: XCTestCase {
         "9246\t在哦\t20000\tzai o",
         "546\t进\t60000\tjin",
         "54649443\t经济\t85000\tjing ji",
+        "68\t女\t90000\tnv",
+        "68\t木\t80000\tmu",
+        "68\t母\t70000\tmu",
+        "68\t怒\t60000\tnu",
+        "68\t欧\t50000\tou",
+        "68\t偶\t40000\tou",
+        "426\t好\t85000\thao",
     ].joined(separator: "\n")
 
     private func makeSession(_ options: T9Session.Options = T9Session.Options(),
@@ -301,6 +308,70 @@ final class T9SessionTests: XCTestCase {
         XCTAssertFalse(session.isComposing)
         XCTAssertTrue(session.breaks.isEmpty)
         XCTAssertEqual(session.offer(), .none)
+    }
+
+    // MARK: - 拼音组合选择
+
+    func testOfferCarriesReadingsAndSelectingOneFiltersCandidates() {
+        let (session, sink) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("8"))
+        let mixed = session.offer()
+        XCTAssertEqual(mixed.readings, ["mu", "nu", "nv", "ou"])
+        XCTAssertNil(mixed.selectedReading)
+        XCTAssertTrue(mixed.candidates.map(\.text).contains("女"))
+        XCTAssertTrue(mixed.candidates.map(\.text).contains("欧"))
+
+        session.selectReading("ou")
+        let chosen = session.offer()
+        XCTAssertEqual(chosen.selectedReading, "ou")
+        XCTAssertEqual(chosen.pinyin, "ou")
+        XCTAssertEqual(chosen.readings, ["mu", "nu", "nv", "ou"])
+        XCTAssertEqual(chosen.candidates.map(\.text), ["欧", "偶"])
+        XCTAssertTrue(chosen.candidates.allSatisfy { $0.pinyin == "ou" })
+
+        // Space commits the first word of the chosen reading.
+        XCTAssertEqual(session.handle(.space), .handled)
+        XCTAssertEqual(sink.text, "欧")
+        XCTAssertNil(session.selectedReading)
+        XCTAssertFalse(session.isComposing)
+    }
+
+    func testEditingDigitsClearsTheChosenReading() {
+        let (session, _) = makeSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("8"))
+        session.selectReading("ou")
+        XCTAssertEqual(session.selectedReading, "ou")
+
+        session.handle(.digit("4"))
+        XCTAssertNil(session.selectedReading)
+        XCTAssertEqual(session.digits, "684")
+
+        session.handle(.backspace)
+        session.selectReading("ou")
+        XCTAssertEqual(session.selectedReading, "ou")
+        session.handle(.backspace)
+        XCTAssertNil(session.selectedReading)
+
+        session.handle(.segment)
+        XCTAssertNil(session.selectedReading)
+
+        session.handle(.digit("8"))
+        session.selectReading("ou")
+        session.handle(.clear)
+        XCTAssertNil(session.selectedReading)
+    }
+
+    func testSelectingAMultiSyllableReadingFiltersToThatReading() {
+        let (session, _) = makeSession()
+        for d in "64426" { session.handle(.digit(d)) }
+        XCTAssertTrue(session.offer().readings.contains("ni'hao"))
+        session.selectReading("ni'hao")
+        let offer = session.offer()
+        XCTAssertEqual(offer.selectedReading, "ni'hao")
+        XCTAssertEqual(offer.pinyin, "ni hao")
+        XCTAssertEqual(offer.candidates.map(\.text), ["你好"])
     }
 
     // MARK: - Candidate count

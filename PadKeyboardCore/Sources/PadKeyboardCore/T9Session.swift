@@ -38,15 +38,26 @@ public struct T9Offer: Equatable {
     public var pinyin: String
     /// The digits typed so far.
     public var digits: String
+    /// Every pinyin combination the typed digits can stand for, e.g. `mu`,
+    /// `nu`, `nv`, `ou` for 68 — offered in the 九宫格's left column while
+    /// composing.
+    public var readings: [String]
+    /// The combination picked from that column, if any. When set, the
+    /// candidates above are only the words reading that pinyin.
+    public var selectedReading: String?
 
-    public static let none = T9Offer(candidates: [], pinyin: "", digits: "")
+    public static let none = T9Offer(candidates: [], pinyin: "", digits: "",
+                                     readings: [], selectedReading: nil)
 
     public var isEmpty: Bool { candidates.isEmpty }
 
-    public init(candidates: [T9Candidate], pinyin: String, digits: String) {
+    public init(candidates: [T9Candidate], pinyin: String, digits: String,
+                readings: [String] = [], selectedReading: String? = nil) {
         self.candidates = candidates
         self.pinyin = pinyin
         self.digits = digits
+        self.readings = readings
+        self.selectedReading = selectedReading
     }
 }
 
@@ -91,6 +102,9 @@ public final class T9Session {
     /// Digit offsets where the user pressed 分词. Each marks a syllable
     /// boundary that candidate readings must respect.
     public private(set) var breaks: [Int] = []
+    /// The pinyin combination chosen in the left column for the current
+    /// digits. Cleared whenever the digits, breaks or composition change.
+    public private(set) var selectedReading: String?
     public var lexicon = T9UserLexicon()
 
     /// Read on every use: the settings as they are now.
@@ -121,6 +135,8 @@ public final class T9Session {
         guard !digits.isEmpty else { return .none }
         let o = options()
         let boost = lexicon.boosts()
+        let readings = engine.pinyinReadings(forDigits: digits, breaks: breaks)
+        let activeReading = selectedReading.flatMap { readings.contains($0) ? $0 : nil }
         var out: [T9Candidate] = []
 
         // Only dictionary words and phrases. The old 整句 DP stitched single
@@ -129,7 +145,7 @@ public final class T9Session {
         // that synthetic sentence keeps 你好 / 好的 / 没问题 first.
         out.append(contentsOf: engine.candidates(for: digits, limit: o.candidateLimit,
                                                  fuzzy: o.fuzzy, boost: boost,
-                                                 breaks: breaks))
+                                                 breaks: breaks, reading: activeReading))
 
         dictionarySpelling = [:]
         if o.traditional {
@@ -145,9 +161,21 @@ public final class T9Session {
         // sentence and a word); keep the first, which is the best.
         var seen = Set<String>()
         let unique = out.filter { seen.insert($0.text).inserted }
+        let caption = activeReading.map { $0.replacingOccurrences(of: "'", with: " ") }
+            ?? engine.pinyin(forDigits: digits, breaks: breaks) ?? ""
         return T9Offer(candidates: Array(unique.prefix(o.candidateLimit)),
-                       pinyin: engine.pinyin(forDigits: digits, breaks: breaks) ?? "",
-                       digits: digits)
+                       pinyin: caption,
+                       digits: digits,
+                       readings: readings,
+                       selectedReading: activeReading)
+    }
+
+    /// Pick one of the pinyin combinations offered by `offer().readings`.
+    /// The next `offer()` only carries candidates reading that pinyin.
+    public func selectReading(_ reading: String) {
+        guard isComposing else { return }
+        let available = engine.pinyinReadings(forDigits: digits, breaks: breaks)
+        selectedReading = available.contains(reading) ? reading : nil
     }
 
     /// What a key does. Returns what the layout still has to send.
@@ -157,6 +185,7 @@ public final class T9Session {
         case .digit(let d):
             guard d >= "2", d <= "9" else { return .passThrough }
             digits.append(d)
+            selectedReading = nil
             return .handled
         case .space:
             guard !digits.isEmpty else { return .nothingToCommit }
@@ -165,6 +194,7 @@ public final class T9Session {
         case .segment:
             guard !digits.isEmpty else { return .passThrough }
             if breaks.last != digits.count { breaks.append(digits.count) }
+            selectedReading = nil
             return .handled
         case .backspace:
             guard !digits.isEmpty else { return .nothingToCommit }
@@ -176,6 +206,7 @@ public final class T9Session {
                 digits.removeLast()
                 breaks.removeAll { $0 > digits.count }
             }
+            selectedReading = nil
             return .handled
         case .clear:
             resetComposition()
@@ -221,5 +252,6 @@ public final class T9Session {
     private func resetComposition() {
         digits = ""
         breaks = []
+        selectedReading = nil
     }
 }
