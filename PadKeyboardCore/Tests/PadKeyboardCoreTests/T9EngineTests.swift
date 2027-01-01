@@ -13,24 +13,33 @@ final class T9EngineTests: XCTestCase {
         "96636\t我们\t80000\two men",
         "9426\t先\t30000\txian",
         "9426\t西安\t25000\txi an",
-        "94\t西\t40000\txi",
-        "26\t安\t40000\tan",
         "946\t中\t50000\tzhong",
         "94664\t中国\t60000\tzhong guo",
         "9246\t在哦\t20000\tzai o",
         "9246\t外面\t90000\twai mian",
         "546\t进\t60000\tjin",
         "54649443\t经济\t85000\tjing ji",
+    ].joined(separator: "\n")
+
+    private var engine: T9Engine { T9Engine(dictionary: sample) }
+
+    /// 补充读音组合选择用例需要的同码单字与多音节词，不改动上面的共享样例。
+    private let readingSample = [
+        "64\t你\t90000\tni",
+        "64426\t你好\t70000\tni hao",
+        "9426\t先\t30000\txian",
+        "9426\t西安\t25000\txi an",
+        "94\t西\t40000\txi",
+        "26\t安\t40000\tan",
         "68\t女\t90000\tnv",
         "68\t木\t80000\tmu",
         "68\t母\t70000\tmu",
         "68\t怒\t60000\tnu",
         "68\t欧\t50000\tou",
         "68\t偶\t40000\tou",
-        "426\t好\t85000\thao",
     ].joined(separator: "\n")
 
-    private var engine: T9Engine { T9Engine(dictionary: sample) }
+    private var readingEngine: T9Engine { T9Engine(dictionary: readingSample) }
 
     func testPinyinFoldsToKeypadDigits() {
         XCTAssertEqual(T9Engine.digits(forPinyin: "nihao"), "64426")
@@ -337,29 +346,32 @@ final class T9EngineTests: XCTestCase {
     // MARK: - 拼音组合选择（九宫格左侧栏）
 
     func testReadingsListEverySpellingOfOneSyllable() {
-        XCTAssertEqual(engine.pinyinReadings(forDigits: "68"), ["mu", "nu", "nv", "ou"])
+        let e = readingEngine
+        XCTAssertEqual(e.pinyinReadings(forDigits: "68"), ["mu", "nu", "nv", "ou"])
         // A run without a valid syllable still has the old fallback reading.
-        XCTAssertEqual(engine.pinyinReadings(forDigits: "999"), ["www"])
-        XCTAssertTrue(engine.pinyinReadings(forDigits: "1").isEmpty)
+        XCTAssertEqual(e.pinyinReadings(forDigits: "999"), ["www"])
+        XCTAssertTrue(e.pinyinReadings(forDigits: "1").isEmpty)
     }
 
     func testReadingsSplitMultiSyllableRunsAndHonourBreaks() {
-        XCTAssertTrue(engine.pinyinReadings(forDigits: "64426").contains("ni'hao"))
-        let readings = engine.pinyinReadings(forDigits: "9426")
+        let e = readingEngine
+        XCTAssertTrue(e.pinyinReadings(forDigits: "64426").contains("ni'hao"))
+        let readings = e.pinyinReadings(forDigits: "9426")
         XCTAssertEqual(readings, ["xian", "xi'an"])
-        XCTAssertEqual(engine.pinyinReadings(forDigits: "9426", breaks: [2]), ["xi'an"])
+        XCTAssertEqual(e.pinyinReadings(forDigits: "9426", breaks: [2]), ["xi'an"])
     }
 
     func testReadingFilterKeepsOnlyThatPinyinsWords() {
-        XCTAssertEqual(engine.candidates(for: "68", reading: "ou").map(\.text), ["欧", "偶"])
-        XCTAssertEqual(engine.candidates(for: "68", reading: "mu").map(\.text), ["木", "母"])
-        XCTAssertEqual(engine.candidates(for: "68", reading: "nv").map(\.text), ["女"])
-        XCTAssertTrue(engine.candidates(for: "68", reading: "nv").allSatisfy { $0.pinyin == "nv" })
+        let e = readingEngine
+        XCTAssertEqual(e.candidates(for: "68", reading: "ou").map(\.text), ["欧", "偶"])
+        XCTAssertEqual(e.candidates(for: "68", reading: "mu").map(\.text), ["木", "母"])
+        XCTAssertEqual(e.candidates(for: "68", reading: "nv").map(\.text), ["女"])
+        XCTAssertTrue(e.candidates(for: "68", reading: "nv").allSatisfy { $0.pinyin == "nv" })
         // Mixed candidates before a reading is picked still carry every reading.
-        let mixed = Set(engine.candidates(for: "68", limit: 24).map(\.text))
+        let mixed = Set(e.candidates(for: "68", limit: 24).map(\.text))
         XCTAssertTrue(mixed.isSuperset(of: ["女", "木", "欧"]))
-        XCTAssertEqual(engine.candidates(for: "9426", reading: "xi'an").map(\.text), ["西安"])
-        XCTAssertEqual(engine.candidates(for: "9426", reading: "xian").map(\.text), ["先"])
+        XCTAssertEqual(e.candidates(for: "9426", reading: "xi'an").map(\.text), ["西安"])
+        XCTAssertEqual(e.candidates(for: "9426", reading: "xian").map(\.text), ["先"])
     }
 
     // MARK: - 显式分词（分词键）

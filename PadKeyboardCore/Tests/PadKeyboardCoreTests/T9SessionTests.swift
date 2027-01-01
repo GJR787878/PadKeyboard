@@ -31,19 +31,33 @@ final class T9SessionTests: XCTestCase {
         "9246\t在哦\t20000\tzai o",
         "546\t进\t60000\tjin",
         "54649443\t经济\t85000\tjing ji",
-        "68\t女\t90000\tnv",
-        "68\t木\t80000\tmu",
-        "68\t母\t70000\tmu",
-        "68\t怒\t60000\tnu",
-        "68\t欧\t50000\tou",
-        "68\t偶\t40000\tou",
-        "426\t好\t85000\thao",
     ].joined(separator: "\n")
+
+    /// 拼音组合选择用例专用的 68 同码字，避免改动共享样例影响既有用例。
+    private var readingSample: String {
+        [sample, "68\t女\t90000\tnv",
+         "68\t木\t80000\tmu",
+         "68\t母\t70000\tmu",
+         "68\t怒\t60000\tnu",
+         "68\t欧\t50000\tou",
+         "68\t偶\t40000\tou",
+         "426\t好\t85000\thao"].joined(separator: "\n")
+    }
 
     private func makeSession(_ options: T9Session.Options = T9Session.Options(),
                              sink: Sink = Sink()) -> (T9Session, Sink) {
+        makeSession(options, sink: sink, dictionary: sample)
+    }
+
+    private func makeReadingSession(_ options: T9Session.Options = T9Session.Options(),
+                                    sink: Sink = Sink()) -> (T9Session, Sink) {
+        makeSession(options, sink: sink, dictionary: readingSample)
+    }
+
+    private func makeSession(_ options: T9Session.Options, sink: Sink,
+                             dictionary: String) -> (T9Session, Sink) {
         let session = T9Session(sink: sink,
-                                engine: T9Engine(dictionary: sample),
+                                engine: T9Engine(dictionary: dictionary),
                                 traditional: T9Traditional(mapping: ""))
         session.options = { options }
         return (session, sink)
@@ -313,7 +327,7 @@ final class T9SessionTests: XCTestCase {
     // MARK: - 拼音组合选择
 
     func testOfferCarriesReadingsAndSelectingOneFiltersCandidates() {
-        let (session, sink) = makeSession()
+        let (session, sink) = makeReadingSession()
         session.handle(.digit("6"))
         session.handle(.digit("8"))
         let mixed = session.offer()
@@ -338,7 +352,7 @@ final class T9SessionTests: XCTestCase {
     }
 
     func testEditingDigitsClearsTheChosenReading() {
-        let (session, _) = makeSession()
+        let (session, _) = makeReadingSession()
         session.handle(.digit("6"))
         session.handle(.digit("8"))
         session.selectReading("ou")
@@ -364,7 +378,7 @@ final class T9SessionTests: XCTestCase {
     }
 
     func testSelectingAMultiSyllableReadingFiltersToThatReading() {
-        let (session, _) = makeSession()
+        let (session, _) = makeReadingSession()
         for d in "64426" { session.handle(.digit(d)) }
         XCTAssertTrue(session.offer().readings.contains("ni'hao"))
         session.selectReading("ni'hao")
