@@ -17,10 +17,27 @@ final class SuggestionBarView: NSView {
     /// Called with the chosen suggestion when a candidate is tapped.
     var onSelect: ((String) -> Void)?
 
-    private let fontSize: CGFloat
-    private let itemPadding: CGFloat
-    private let itemSpacing: CGFloat
-    private let sidePadding: CGFloat
+    /// Candidate font size — follows the keyboard zoom (`keyFontSizePrimary`).
+    /// The owner refreshes it on every show so a zoomed keyboard's strip is
+    /// drawn at the same scale; it used to keep the size it was created with,
+    /// so shrinking the keyboard left the candidates huge and clipped.
+    var fontSize: CGFloat {
+        didSet {
+            guard fontSize != oldValue else { return }
+            refreshPaddings()
+            needsDisplay = true
+        }
+    }
+    private var itemPadding: CGFloat
+    private var itemSpacing: CGFloat
+    private var sidePadding: CGFloat
+
+    /// Candidate gaps scale with the font, as they always did.
+    private func refreshPaddings() {
+        itemPadding = (fontSize * 0.25).rounded()
+        itemSpacing = (fontSize * 0.1).rounded()
+        sidePadding = (fontSize * 0.3).rounded()
+    }
 
     private var items: [String] = []
     private var itemWidths: [CGFloat] = []

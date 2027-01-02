@@ -14,9 +14,9 @@
   <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License">
 </p>
 
-> **当前版本：v1.2.1** — 从 [Releases](https://github.com/GJR787878/PadKeyboard/releases/latest) 下载 `PadKeyboard-<版本>.dmg` 或 `.zip`。
+> **当前版本：v1.2.7** — 从 [Releases](https://github.com/GJR787878/PadKeyboard/releases/latest) 下载 `PadKeyboard-<版本>.dmg` 或 `.zip`。
 
-> **English:** PadKeyboard is a native AppKit **floating-window** on-screen keyboard for tablets running macOS: a 9-key T9 Chinese IME with step-by-step syllable picking, a 26-key pinyin layout sharing the same lexicon, English and numeric keyboards, and a **whole-window proportional resize** — toolbar icons, gaps, corners, candidates and drag bar all scale together with the keys. Documentation is primarily in Chinese; AI coding agents should start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **English:** PadKeyboard is a native AppKit **floating-window** on-screen keyboard for tablets running macOS: a 9-key T9 Chinese IME with step-by-step syllable picking, a 26-key pinyin layout sharing the same lexicon, English and numeric keyboards, and a **whole-window proportional resize** — toolbar icons, gaps, corners, candidates and drag bar all scale together with the keys. Holding Backspace turns it red («上滑清空») and sliding up clears the focused text field in one go. Documentation is primarily in Chinese; AI coding agents should start with [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 本项目最初是 [AllyKeyboard](https://github.com/umkasanki/ally-keyboard)（MIT，© Oleg Tishkin）的中文改版，现已独立为 **PadKeyboard**，保留原项目版权、许可与致谢，见 [LICENSE](LICENSE) 与 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
@@ -47,6 +47,7 @@ PadKeyboard 不是贴着屏幕底部的一条键盘，而是一个**独立的悬
 - **九宫格 T9 · 逐级选拼音**：2–9 打拼音，候选栏实时给出词库里的真实词和短语；词库约 90 万条（雾凇拼音 rime-ice + SUBTLEX-CH 词频），支持用户词频学习、8 组模糊音、繁体输出和 6–48 个候选可调。正在输入时左侧一列给出**下一音节的读音候选**（如 `64` 给出 `ni` / `mi`），点一下「钉住」这个音节再继续打，候选只保留匹配的词；也可以按「分词」键手动切分音节——`64` → 分词 → `426`，候选栏显示 `ni'hao` 与「你好」。
 - **两行候选栏**：拼音单独占顶栏左上角极小的一行，下面是整行候选词——候选行里不再混着拼音，横滑一屏看更多候选。
 - **顶栏图标长按拖动排序**：长按顶栏任一工具图标约 0.55 秒，所有图标开始抖动，即可拖到想要的位置；点一下键盘输入区的按键即结束并保存排序。以后新增的工具同样自动加入这套排序。
+- **长按删除键 · 上滑清空**：按住删除键约 0.45 秒，键变红提示「上滑清空」，此时向上滑（左右 45° 内都算）即可一键清空当前输入框的全部文字；按住不滑直接松手仍只是一次普通退格。
 - **26 键全键盘拼音**：在 QWERTY 上直接打拼音字母，复用同一套约 90 万条词库与用户词频；顶栏键盘图标可在「九宫格拼音」与「全键盘拼音」之间随时切换，切换时窗口大小和位置不变。
 - **英文键盘：默认小写 + 双击 Shift 大写锁定**：切到英文默认小写；双击 Shift 锁定大写，Shift 键变为**绿色常亮**；再双击或切到中文后再切回来，恢复默认小写。
 - **手机式顶栏与候选栏**：设置、键盘切换、表情、应用切换、剪贴板、收起键盘全部图标化并统一圆角外框；开始打字时工具图标让位给候选栏，候选栏嵌入顶栏、圆角与主窗口对齐。
@@ -119,6 +120,18 @@ PadKeyboard 不是贴着屏幕底部的一条键盘，而是一个**独立的悬
       <br><sub>键盘大小（整窗缩放百分比）、主题、自动弹出、闲置淡出等</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/feature-clear-dark.png" width="440" alt="深色主题：长按删除键变红显示「上滑清空」">
+      <br><b>长按删除键 · 上滑清空（深色）</b>
+      <br><sub>按住删除键约 0.45 秒变红提示「上滑清空」，向上滑一下清空输入框</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/feature-clear-light.png" width="440" alt="浅色主题：长按删除键变红显示「上滑清空」">
+      <br><b>长按删除键 · 上滑清空（浅色）</b>
+      <br><sub>深色 / 浅色主题同一手势，左右 45° 内的上滑都能触发</sub>
+    </td>
+  </tr>
 </table>
 
 ## 主要功能
@@ -151,7 +164,8 @@ PadKeyboard 不是贴着屏幕底部的一条键盘，而是一个**独立的悬
 
 - **全图标顶栏**：设置、键盘、表情、应用切换、剪贴板、隐藏键盘；统一圆角方框与尺寸，工具面板占满键盘区域，按在顶栏空白处也能拖动键盘。
 - **键盘选择 / 表情 / 剪贴板面板**：剪贴板含历史、常用语、单条删除和清空；表情面板点按直接上屏；应用切换面板可快速切换到其他 App。
-- **四角缩放**：键盘四角外侧热区可拖动等比缩放（50%–250%），固定对角、松手保存；窗口大小与位置在中英文和数字页之间保持稳定。
+- **长按删除键上滑清空**：按住删除键约 0.45 秒（键变红、显示「上滑清空」），向上滑（左右 45° 内均可）即清空当前输入框的全部内容，键面显示「已清空」；按住不滑松手则是一次普通退格。删除键只做清空手势，不负责拖动窗口；九宫格、26 键、英文、数字页一致。
+- **四角缩放**：键盘四角外侧热区可拖动等比缩放（50%–250%），固定对角、松手保存；拖动过程中候选栏与顶栏图标逐帧跟随缩放、字号同步；窗口大小与位置在中英文和数字页之间保持稳定。
 - **主题与闲置淡出**：支持浅色、深色、跟随系统主题；闲置后键盘半透明淡出，触摸、点击或滚轮立即唤醒。
 - **触屏与鼠标**：直接触摸（NSTouch）支持按键高亮、拖动键盘、滑动候选栏；鼠标点击、悬停、拖拽和滚轮同样可用。
 - **自动弹出**：设置 → 通用 →「点到输入框时自动弹出」默认开启，基于 Accessibility API + 0.5 秒轮询兜底，覆盖普通输入框、网页 contenteditable、系统打开/保存面板和密码框；离开输入框延迟 0.35 秒收起。
@@ -195,6 +209,7 @@ PadKeyboard 不是贴着屏幕底部的一条键盘，而是一个**独立的悬
 - **123 页**：右侧跨两行的大「换行」键，不再有表情键；表情请点顶栏笑脸图标。
 - **缩放悬浮窗**：拖键盘四角外侧热区（50%–250%），或在 设置 → 通用 → 键盘大小 里按下百分比调整；整个悬浮窗（顶栏图标、间距、候选、底栏）一起等比缩放。
 - **重排顶栏图标**：长按顶栏任一工具图标约 0.55 秒 → 所有图标抖动 → 拖到目标位置 → 点一下键盘输入区任意按键结束并保存。
+- **清空输入框**：按住删除键约 0.45 秒 → 键变红显示「上滑清空」→ 向上滑（左右 45° 内均可）→ 清空当前输入框；按住不滑松手＝普通退格一次。
 - **候选栏**：横向滚动/触摸滑动/方向键选择；拼音串始终显示（设置 → 拼音输入 → 候选栏显示拼音串可关）。
 - **截图反馈问题**：设置里「截图和录屏中隐藏」默认开启（`hideFromCapture = true`），开启时系统截屏/录屏不会包含键盘窗口。需要截图反馈时到 **设置 → 通用** 取消勾选「截图和录屏中隐藏」。
 - 更多安装/升级说明见 [docs/INSTALL.md](docs/INSTALL.md)，逐版本改动记录见 [README.zh-CN.md](README.zh-CN.md)。

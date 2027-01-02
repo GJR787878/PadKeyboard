@@ -547,12 +547,17 @@ final class CustomStatusBar: NSView {
 
     private func startLongPress(for tool: Tool) {
         cancelLongPress()
-        longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in
+        // `.common`, not `scheduledTimer`: a touch gesture keeps the main run
+        // loop in its tracking mode, where a default-mode timer never fires —
+        // the hold then only worked with a mouse.
+        let timer = Timer(timeInterval: 0.55, repeats: false) { [weak self] _ in
             guard let self else { return }
             guard self.mouseIsDown || self.trackedTouch != nil else { return }
             guard !self.mouseDidDrag, !self.touchDidDrag else { return }
             self.enterJiggleMode()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        longPressTimer = timer
     }
 
     private func cancelLongPress() {
@@ -756,6 +761,20 @@ final class KeyButton: NSButton {
     private var touchOrigin: NSPoint = .zero
     private var touchDidDrag = false
 
+    // MARK: Hold, then slide up on Backspace — clear the whole field
+
+    /// How long Backspace has to be held before the clear gesture arms.
+    private static let clearHoldDelay: TimeInterval = 0.45
+    /// Called when the hold + slide-up fires; the owner empties the input field.
+    var onClearAll: (() -> Void)?
+    /// Up-slide distance (screen points) that fires the clear; set from the zoom.
+    var clearSlideDistance: CGFloat = 72
+    private var isBackspaceKey: Bool { identifier?.rawValue == "Backspace" }
+    private var downOnKey = false
+    private var clearHoldTimer: Timer?
+    private var clearReady = false
+    private var clearTriggered = false
+
     override init(frame: NSRect) { super.init(frame: frame); configure() }
     required init?(coder: NSCoder) { super.init(coder: coder); configure() }
 
@@ -885,11 +904,14 @@ final class KeyButton: NSButton {
     private func beginTouch(_ touch: NSTouch) {
         trackedTouch = touch.identity
         touchDidDrag = false
+        didDrag = false
         touchStartScreen = touchScreenPoint(touch, in: self)
         touchLastScreen = touchStartScreen
         downTime = ProcessInfo.processInfo.systemUptime
         touchOrigin = window?.frame.origin ?? .zero
         highlight(true)
+        downOnKey = true
+        scheduleClearHold()
     }
 
     private func moveTouch(_ touch: NSTouch) {
@@ -897,6 +919,12 @@ final class KeyButton: NSButton {
         touchLastScreen = now
         let dx = now.x - touchStartScreen.x
         let dy = now.y - touchStartScreen.y
+        if isBackspaceKey {
+            // The delete key never drags the window: once armed, an up-slide
+            // (within 45° of vertical) clears the field; before that, nothing.
+            if clearReady, !clearTriggered, isClearSlide(dx: dx, dy: dy) { fireClearAll() }
+            return
+        }
         if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
             touchDidDrag = true
             highlight(false)
@@ -906,6 +934,79 @@ final class KeyButton: NSButton {
             window.setFrameOrigin(NSPoint(x: touchOrigin.x + dx, y: touchOrigin.y + dy))
             NSCursor.closedHand.set()
         }
+    }
+
+    // MARK: Backspace hold → slide up → clear the field
+
+    /// Starts the hold countdown on Backspace. Backspace does not drag the
+    /// window (the owner turns `movesWindowOnDrag` off for it), so nothing
+    /// about the finger's wobble can cancel the countdown.
+    private func scheduleClearHold() {
+        clearHoldTimer?.invalidate()
+        clearHoldTimer = nil
+        clearReady = false
+        clearTriggered = false
+        guard isBackspaceKey else { return }
+        // `.common`, not `scheduledTimer`: while a finger is on the screen the
+        // main run loop runs in its event-tracking mode, where a default-mode
+        // timer never fires.
+        let timer = Timer(timeInterval: Self.clearHoldDelay, repeats: false) { [weak self] _ in
+            self?.clearHoldTimerFired()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        clearHoldTimer = timer
+    }
+
+    /// The hold has matured: arm the gesture (the key turns red, 上滑清空).
+    private func clearHoldTimerFired() {
+        guard downOnKey, !clearReady, !clearTriggered else { return }
+        armClearGesture()
+    }
+
+    /// An up-slide within 45° of straight up, at least `clearSlideDistance`
+    /// long: |dx| ≤ dy (a cone, not a straight line) and length ≥ the distance.
+    private func isClearSlide(dx: CGFloat, dy: CGFloat) -> Bool {
+        guard dy > 0, abs(dx) <= dy else { return false }
+        return (dx * dx + dy * dy).squareRoot() >= clearSlideDistance
+    }
+
+    /// Draw `text` in place of the key's face, scaled down until it fits the
+    /// key at the current zoom.
+    private func showClearFace(_ text: String) {
+        let maxWidth = max(8, bounds.width - 6)
+        var size = max(8, (bounds.height * 0.30).rounded())
+        while size > 7 {
+            let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width
+            if w <= maxWidth { break }
+            size -= 0.5
+        }
+        showOverlay(text, fontSize: size)
+    }
+
+    private func armClearGesture() {
+        guard !clearReady else { return }
+        clearReady = true
+        layer?.backgroundColor = AppConfig.Colors.keyActive.darkCGColor
+        showClearFace("上滑清空")
+    }
+
+    private func fireClearAll() {
+        guard !clearTriggered else { return }
+        clearTriggered = true
+        showClearFace("已清空")
+        onClearAll?()
+    }
+
+    /// Cancels the countdown and puts the key's own face and colour back.
+    private func resetClearGesture() {
+        clearHoldTimer?.invalidate()
+        clearHoldTimer = nil
+        downOnKey = false
+        guard clearReady || clearTriggered else { return }
+        clearReady = false
+        clearTriggered = false
+        showOverlay(nil, fontSize: 0)
+        updateBackground()
     }
 
     /// Whether a press that ended after crossing the drag threshold was really
@@ -921,9 +1022,18 @@ final class KeyButton: NSButton {
 
     private func finishTouch(cancelled: Bool) {
         let wasDrag = touchDidDrag
+        let wasClearTriggered = clearTriggered
+        let wasClearReady = clearReady
         trackedTouch = nil
         touchDidDrag = false
         highlight(false)
+        resetClearGesture()
+        if wasClearTriggered { return }             // already cleared on the slide-up
+        if wasClearReady, !cancelled {
+            // Held long enough but never slid: still one plain delete.
+            performClick(nil)
+            return
+        }
         if wasDrag, movesWindowOnDrag {
             KeyButton.isDraggingWindow = false
             if !cancelled, isJitterTap(from: touchStartScreen, to: touchLastScreen) {
@@ -975,20 +1085,30 @@ final class KeyButton: NSButton {
     }
 
     // Drag-to-move: press + drag past the threshold moves the window (manual move so the
-    // "grabbing" cursor holds); a plain click types.
+    // "grabbing" cursor holds); a plain click types. Backspace handles its own press
+    // too (the hold-then-slide-up clear) but never moves the window.
     override func mouseDown(with event: NSEvent) {
-        guard movesWindowOnDrag else { super.mouseDown(with: event); return }
+        guard movesWindowOnDrag || isBackspaceKey else { super.mouseDown(with: event); return }
         didDrag = false
+        touchDidDrag = false
         dragStartScreen = NSEvent.mouseLocation
         downTime = ProcessInfo.processInfo.systemUptime
         windowOriginAtDown = window?.frame.origin ?? .zero
         highlight(true)
+        downOnKey = true
+        scheduleClearHold()
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard movesWindowOnDrag else { super.mouseDragged(with: event); return }
+        guard movesWindowOnDrag || isBackspaceKey else { super.mouseDragged(with: event); return }
         let now = NSEvent.mouseLocation
         let dx = now.x - dragStartScreen.x, dy = now.y - dragStartScreen.y
+        if isBackspaceKey {
+            // The delete key never drags the window: once armed, an up-slide
+            // (within 45° of vertical) clears the field; before that, nothing.
+            if clearReady, !clearTriggered, isClearSlide(dx: dx, dy: dy) { fireClearAll() }
+            return
+        }
         if !didDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
             didDrag = true
             KeyButton.isDraggingWindow = true
@@ -1001,8 +1121,17 @@ final class KeyButton: NSButton {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard movesWindowOnDrag else { super.mouseUp(with: event); return }
+        guard movesWindowOnDrag || isBackspaceKey else { super.mouseUp(with: event); return }
         highlight(false)
+        let wasClearTriggered = clearTriggered
+        let wasClearReady = clearReady
+        resetClearGesture()
+        if wasClearTriggered { return }             // already cleared on the slide-up
+        if wasClearReady {
+            // Held long enough but never slid: still one plain delete.
+            performClick(nil)
+            return
+        }
         if didDrag {
             KeyButton.isDraggingWindow = false
             if isJitterTap(from: dragStartScreen, to: NSEvent.mouseLocation) {
@@ -1301,6 +1430,19 @@ class ViewController: NSViewController {
                                     oldFrame: session.startFrame, keeping: session.corner)
         window.setFrame(newFrame, display: true)
         buildKeyboard()
+        // The candidate strip is its own panel: keep it on the resizing
+        // keyboard's top edge on every tick of a live corner drag. Waiting for
+        // endCornerResize (which skips this while the drag is live) left the
+        // strip at its old size and position until the finger let go.
+        repositionSuggestionsAfterResize()
+    }
+
+    /// Re-lay the candidate strip over the keyboard after its frame changed
+    /// (live resize tick, or the settle at the end of a drag).
+    private func repositionSuggestionsAfterResize() {
+        guard let panel = suggestionPanel, panel.isVisible, isSuggestionStripUp else { return }
+        showBalloon(currentSuggestions, prefixLength: balloonPrefixLength,
+                    greetings: balloonIsGreetings, caption: balloonCaption)
     }
 
     private func endCornerResize() {
@@ -1320,9 +1462,7 @@ class ViewController: NSViewController {
             window.setFrame(newFrame, display: true)
         }
         buildKeyboard()
-        if let panel = suggestionPanel, panel.isVisible, !currentSuggestions.isEmpty {
-            showBalloon(currentSuggestions, prefixLength: balloonPrefixLength, greetings: balloonIsGreetings)
-        }
+        repositionSuggestionsAfterResize()
     }
 
     /// The frame after changing the content size, holding the corner opposite
@@ -2199,6 +2339,14 @@ class ViewController: NSViewController {
     /// the 九宫格's digits are not part of the word, so its candidates are whole-bright.
     private var balloonPrefixLength = 0
     private var currentSuggestions: [String] = []
+    /// The caption drawn above the candidates (the 九宫格 / 26-key pinyin line).
+    /// Kept apart from `currentSuggestions` because a 九宫格 run that matches no
+    /// word shows a caption alone — and that strip must still follow the
+    /// keyboard like any other (otherwise it is left behind when the window is
+    /// dragged from the keys: the "候选栏和键盘分开了" bug).
+    private var balloonCaption = ""
+    /// Whether a candidate strip is up: candidates, a lone caption, or both.
+    private var isSuggestionStripUp: Bool { !currentSuggestions.isEmpty || !balloonCaption.isEmpty }
     /// The suggestions, decided in Core (`SuggestionSession`); keys go out
     /// through `KeySenderSink`.
     private lazy var session = SuggestionSession(sink: KeySenderSink())
@@ -2471,7 +2619,7 @@ class ViewController: NSViewController {
                 self.settings.toolOrder = order
                 self.settingsStore.save(self.settings)
             }
-            statusBar.isHidden = !currentSuggestions.isEmpty
+            statusBar.isHidden = !isSuggestionStripUp
             view.addSubview(statusBar)
         }
 
@@ -2518,6 +2666,15 @@ class ViewController: NSViewController {
                 // 100%, 12.8 pt at 160%) — a fixed 4 pt turned fast taps on the
                 // stretched 九宫格 keys into window drags (issue #1).
                 btn.dragThreshold = max(4, 8 * zoom)
+                // Backspace: hold 0.45 s, then slide up at least this far to
+                // clear the whole input field (scaled with the keyboard).
+                btn.clearSlideDistance = max(60, 72 * zoom)
+                if key.id == "Backspace" {
+                    // The delete key no longer drags the window on every layout:
+                    // its press belongs to the clear gesture alone.
+                    btn.movesWindowOnDrag = false
+                    btn.onClearAll = { [weak self] in self?.clearFocusedInput() }
+                }
 
                 let keyTint: NSColor = key.colored ? .white : AppConfig.Colors.keyText
                 if let imageName = key.image,
@@ -3543,6 +3700,13 @@ class ViewController: NSViewController {
         if isNineKeyLayout { updateNineKeyColumn(offer: nineKeySession.offer()) }
     }
 
+    /// Backspace held, then slid up: wipe what is being composed and empty
+    /// the focused input field (Accessibility first, keys as the fallback).
+    private func clearFocusedInput() {
+        resetComposingInput()
+        KeySender.clearFocusedText()
+    }
+
     private func refreshSuggestions() {
         // The two Chinese pinyin layouts show their own candidates; no English
         // word balloon.
@@ -3639,9 +3803,11 @@ class ViewController: NSViewController {
         balloonIsGreetings = greetings
         balloonPrefixLength = prefixLength
         guard (!items.isEmpty || !caption.isEmpty), let keyboard = view.window else {
+            balloonCaption = ""
             hideSuggestions()
             return
         }
+        balloonCaption = caption
         let panel = ensureSuggestionPanel()
         let embedded = AppConfig.useCustomTitleBar && settings.topBarShow
         let size = NSSize(width: keyboard.frame.width,
@@ -3649,7 +3815,12 @@ class ViewController: NSViewController {
         let dockedAbove = positionSuggestionPanel(panel, relativeTo: keyboard, size: size, embedded: embedded)
         // Arrow keys walk the candidates left to right (↓/→ forwards, ↑/← back).
         balloonCursor.reset(rows: items.count, below: true)
-        (panel.contentView as? SuggestionBarView)?.setSuggestions(
+        let bar = panel.contentView as? SuggestionBarView
+        // The strip is a panel kept across builds: its font has to follow the
+        // keyboard's zoom, or a shrunken keyboard keeps candidates in the old
+        // (too large) size and they overflow.
+        bar?.fontSize = keyFontSizePrimary
+        bar?.setSuggestions(
             items, prefixLength: prefixLength,
             dockedAbove: dockedAbove,
             cornerRadius: embedded ? AppConfig.Layout.windowCornerRadius
@@ -3712,6 +3883,7 @@ class ViewController: NSViewController {
     private func hideSuggestions() {
         balloonCursor.reset(rows: 0, below: balloonCursor.below)
         currentSuggestions = []
+        balloonCaption = ""
         suggestionPanel?.orderOut(nil)
         setTopBarCoveredByCandidates(false)
     }
@@ -3777,6 +3949,12 @@ class ViewController: NSViewController {
            window.contentView?.hitTest(event.locationInWindow) is KeyButton {
             return
         }
+        // Grabbing a corner to resize is the keyboard's own chrome, not a
+        // click away: the strip stays up and follows the drag, as it does
+        // under a finger.
+        if let window = event.window, resizeHaloPanels.contains(where: { $0 === window }) {
+            return
+        }
         // Anything else — top/bottom bars, background, another window — dismisses.
         hideSuggestions()
     }
@@ -3824,10 +4002,13 @@ class ViewController: NSViewController {
         // While a corner drag is live the window moves every frame; endCornerResize
         // puts the suggestion strip back once, instead of rebuilding it each tick.
         guard cornerResize == nil else { return }
-        guard let panel = suggestionPanel, panel.isVisible, !currentSuggestions.isEmpty else { return }
-        // Keep the strip on the moved keyboard, with the same candidates and
-        // the same kind of show (九宫格 candidates, words, or saved phrases).
-        showBalloon(currentSuggestions, prefixLength: balloonPrefixLength, greetings: balloonIsGreetings)
+        guard let panel = suggestionPanel, panel.isVisible, isSuggestionStripUp else { return }
+        // Keep the strip on the moved keyboard, with the same candidates, the
+        // same caption and the same kind of show (九宫格 candidates, words, or
+        // saved phrases). A lone caption is a strip too — it has to follow, or
+        // it stays behind where the keyboard used to be (the "分开了" bug).
+        showBalloon(currentSuggestions, prefixLength: balloonPrefixLength,
+                    greetings: balloonIsGreetings, caption: balloonCaption)
     }
 
     /// The key typed right after a suggestion was picked with its space: if it

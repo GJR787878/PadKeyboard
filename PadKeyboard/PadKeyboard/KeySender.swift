@@ -306,6 +306,66 @@ enum KeySender {
         return (subrole as? String) == (kAXSecureTextFieldSubrole as String)
     }
 
+    // MARK: - Clearing the focused field (Backspace held + slid up)
+
+    /// The focused UI element of the frontmost application, or nil when
+    /// Accessibility cannot tell (not trusted, no front app, hung app).
+    private static func focusedUIElement() -> AXUIElement? {
+        guard AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(axApp, 0.25)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedUIElementAttribute as CFString,
+                                            &focused) == .success,
+              let focused else { return nil }
+        return (focused as! AXUIElement)
+    }
+
+    /// Empties the focused text field. Accessibility first: set the value to
+    /// "" when the field allows it, otherwise press Backspace once per
+    /// character. Only when the field cannot be read that way does it fall
+    /// back to selecting all and deleting (⌘A, ⌫). A password field is left
+    /// alone — its content is not readable and select-all there can misfire.
+    static func clearFocusedText() {
+        guard let element = focusedUIElement() else { fallbackSelectAllAndDelete(); return }
+
+        var subrole: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success,
+           (subrole as? String) == (kAXSecureTextFieldSubrole as String) {
+            return
+        }
+
+        // 1. Set the value straight to empty when the element allows it.
+        var settable: DarwinBoolean = false
+        if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success,
+           settable.boolValue,
+           AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, "" as CFString) == .success {
+            return
+        }
+
+        // 2. Otherwise erase character by character.
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success else {
+            fallbackSelectAllAndDelete()
+            return
+        }
+        let text: String
+        if let s = value as? String { text = s }
+        else if let a = value as? NSAttributedString { text = a.string }
+        else { fallbackSelectAllAndDelete(); return }
+
+        for _ in 0..<min(text.count, 500) {
+            sendKeyCode(51)          // ⌫
+            usleep(6_000)
+        }
+    }
+
+    private static func fallbackSelectAllAndDelete() {
+        sendKeyCode(0, flags: .maskCommand)   // ⌘A
+        usleep(40_000)
+        sendKeyCode(51)                       // ⌫
+    }
+
     // MARK: - Shift held for a click
 
     private static let leftShift: CGKeyCode = 56
