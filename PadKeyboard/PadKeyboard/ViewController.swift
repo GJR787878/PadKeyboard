@@ -334,7 +334,14 @@ final class CustomStatusBar: NSView {
     private var mouseDidDrag = false
     private var dragStartScreen: NSPoint = .zero
     private var dragStartOrigin: NSPoint = .zero
-    private let dragThreshold: CGFloat = 4
+    /// Finger slop before pressing the bar turns into a window drag; follows the
+    /// keyboard zoom like the keys' threshold does.
+    private var dragThreshold: CGFloat { max(4, 8 * zoom) }
+    /// A press shorter than this that ends within `tapSlop` is still a tap.
+    private let tapMaxDuration: TimeInterval = 0.35
+    private var tapSlop: CGFloat { dragThreshold * 1.6 }
+    private var downTime: TimeInterval = 0
+    private var touchLastScreen: NSPoint = .zero
 
     private var trackedTouch: Any?
     private var touchDidDrag = false
@@ -370,6 +377,7 @@ final class CustomStatusBar: NSView {
         mouseDidDrag = false
         dragStartScreen = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin ?? .zero
+        downTime = ProcessInfo.processInfo.systemUptime
         let point = convert(event.locationInWindow, from: nil)
         pressedControl = control(at: point)
         pressedControl?.highlight(true)
@@ -416,11 +424,27 @@ final class CustomStatusBar: NSView {
         if mouseDidDrag {
             mouseDidDrag = false
             KeyButton.isDraggingWindow = false
+            if isJitterTap(from: dragStartScreen, to: NSEvent.mouseLocation) {
+                // Quick tap with a slight wobble: restore the bar and click the icon.
+                if let window { window.setFrameOrigin(dragStartOrigin) }
+                NSCursor.arrow.set()
+                control?.performClick(nil)
+                return
+            }
             KeyButton.lastWindowDragEnd = Date()
             NSCursor.arrow.set()
         } else {
             control?.performClick(nil)
         }
+    }
+
+    /// A press that crossed the drag threshold but was short and ended close to
+    /// where it began is still a tap.
+    private func isJitterTap(from start: NSPoint, to end: NSPoint) -> Bool {
+        let duration = ProcessInfo.processInfo.systemUptime - downTime
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        return duration < tapMaxDuration && max(abs(dx), abs(dy)) <= tapSlop
     }
 
     private func tool(at point: NSPoint) -> Tool? {
@@ -454,6 +478,8 @@ final class CustomStatusBar: NSView {
             trackedTouch = touch.identity
             touchDidDrag = false
             touchStartScreen = touchScreenPoint(touch, in: self)
+            touchLastScreen = touchStartScreen
+            downTime = ProcessInfo.processInfo.systemUptime
             touchStartOrigin = window?.frame.origin ?? .zero
             let point = localPoint(for: touch)
             touchPressedControl = control(at: point)
@@ -474,6 +500,7 @@ final class CustomStatusBar: NSView {
             return
         }
         let now = touchScreenPoint(touch, in: self)
+        touchLastScreen = now
         let dx = now.x - touchStartScreen.x
         let dy = now.y - touchStartScreen.y
         if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
@@ -502,6 +529,13 @@ final class CustomStatusBar: NSView {
         }
         if wasDrag {
             KeyButton.isDraggingWindow = false
+            if !cancelled, isJitterTap(from: touchStartScreen, to: touchLastScreen) {
+                // Quick tap with a slight wobble: restore the bar and click the icon.
+                if let window { window.setFrameOrigin(touchStartOrigin) }
+                NSCursor.arrow.set()
+                control?.performClick(nil)
+                return
+            }
             KeyButton.lastWindowDragEnd = Date()
             NSCursor.arrow.set()
         } else if !cancelled {
@@ -696,7 +730,17 @@ final class KeyButton: NSButton {
     private var dragStartScreen: NSPoint = .zero
     private var windowOriginAtDown: NSPoint = .zero
     private var didDrag = false
-    private let dragThreshold: CGFloat = 4
+    /// Finger slop before a press turns into a window drag. The owner sets it
+    /// from the keyboard zoom (`max(4, 8 * zoom)`), so bigger keys get a
+    /// proportionally bigger slop instead of a fixed 4 pt.
+    var dragThreshold: CGFloat = 8
+    /// A press shorter than this that ends within `tapSlop` of where it began
+    /// is still a tap — fast typing wobbles the finger a few points and used
+    /// to nudge the window and swallow the key (issue #1).
+    private let tapMaxDuration: TimeInterval = 0.35
+    private var tapSlop: CGFloat { dragThreshold * 1.6 }
+    private var downTime: TimeInterval = 0
+    private var touchLastScreen: NSPoint = .zero
     /// When a key-drag last moved the window. A head tracker ends a drag-select with a
     /// synthetic click at the release point — this lets `keyPressed` ignore that stray click.
     static var lastWindowDragEnd: Date = .distantPast
@@ -842,12 +886,15 @@ final class KeyButton: NSButton {
         trackedTouch = touch.identity
         touchDidDrag = false
         touchStartScreen = touchScreenPoint(touch, in: self)
+        touchLastScreen = touchStartScreen
+        downTime = ProcessInfo.processInfo.systemUptime
         touchOrigin = window?.frame.origin ?? .zero
         highlight(true)
     }
 
     private func moveTouch(_ touch: NSTouch) {
         let now = touchScreenPoint(touch, in: self)
+        touchLastScreen = now
         let dx = now.x - touchStartScreen.x
         let dy = now.y - touchStartScreen.y
         if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
@@ -861,6 +908,17 @@ final class KeyButton: NSButton {
         }
     }
 
+    /// Whether a press that ended after crossing the drag threshold was really
+    /// a tap: short, and the finger ended close to where it touched down.
+    /// Fast typing on a touchscreen wobbles a few points — that must still
+    /// type the key and leave the window where it was (issue #1).
+    private func isJitterTap(from start: NSPoint, to end: NSPoint) -> Bool {
+        let duration = ProcessInfo.processInfo.systemUptime - downTime
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        return duration < tapMaxDuration && max(abs(dx), abs(dy)) <= tapSlop
+    }
+
     private func finishTouch(cancelled: Bool) {
         let wasDrag = touchDidDrag
         trackedTouch = nil
@@ -868,8 +926,17 @@ final class KeyButton: NSButton {
         highlight(false)
         if wasDrag, movesWindowOnDrag {
             KeyButton.isDraggingWindow = false
+            if !cancelled, isJitterTap(from: touchStartScreen, to: touchLastScreen) {
+                // The drag branch nudged the window a few points: put it back
+                // and let the key type like a plain tap.
+                if let window { window.setFrameOrigin(touchOrigin) }
+                NSCursor.pointingHand.set()
+                performClick(nil)
+                return
+            }
             KeyButton.lastWindowDragEnd = Date()
             NSCursor.pointingHand.set()
+            return
         }
         if !wasDrag, !cancelled { performClick(nil) }
     }
@@ -913,6 +980,7 @@ final class KeyButton: NSButton {
         guard movesWindowOnDrag else { super.mouseDown(with: event); return }
         didDrag = false
         dragStartScreen = NSEvent.mouseLocation
+        downTime = ProcessInfo.processInfo.systemUptime
         windowOriginAtDown = window?.frame.origin ?? .zero
         highlight(true)
     }
@@ -937,6 +1005,13 @@ final class KeyButton: NSButton {
         highlight(false)
         if didDrag {
             KeyButton.isDraggingWindow = false
+            if isJitterTap(from: dragStartScreen, to: NSEvent.mouseLocation) {
+                // A quick click with a little wobble: put the window back and type.
+                window?.setFrameOrigin(windowOriginAtDown)
+                NSCursor.pointingHand.set()
+                performClick(nil)
+                return
+            }
             KeyButton.lastWindowDragEnd = Date()
             NSCursor.pointingHand.set()         // back to the hover cursor
         } else {
@@ -2439,6 +2514,10 @@ class ViewController: NSViewController {
                 btn.target     = self
                 btn.action     = #selector(keyPressed(_:))
                 btn.movesWindowOnDrag = settings.dragToMove   // drag a key to move the keyboard
+                // Finger slop grows with the keyboard zoom (4 pt at 50%, 8 pt at
+                // 100%, 12.8 pt at 160%) — a fixed 4 pt turned fast taps on the
+                // stretched 九宫格 keys into window drags (issue #1).
+                btn.dragThreshold = max(4, 8 * zoom)
 
                 let keyTint: NSColor = key.colored ? .white : AppConfig.Colors.keyText
                 if let imageName = key.image,
