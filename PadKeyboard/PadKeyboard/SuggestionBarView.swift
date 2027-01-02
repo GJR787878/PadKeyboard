@@ -26,9 +26,12 @@ final class SuggestionBarView: NSView {
     private var itemWidths: [CGFloat] = []
     private var titles: [(rest: NSAttributedString, lit: NSAttributedString)] = []
     /// The dimmed text at the strip's left — the pinyin of what is typed on
-    /// the 九宫格, so a wrong guess can be seen before picking.
+    /// the 九宫格, so a wrong guess can be seen before picking. It sits on its
+    /// own tiny line along the top edge, not inside the candidate row.
     private var caption: String = ""
-    private var captionWidth: CGFloat = 0
+    /// Height reserved for the caption's line along the top edge; 0 when there
+    /// is no caption, so the candidates centre in the whole strip.
+    private var captionLineHeight: CGFloat = 0
     /// The candidates' widths plus the gaps between them, without the sides.
     private var contentWidth: CGFloat = 0
     /// How far the row is scrolled right, in points (0 = the first candidate).
@@ -93,14 +96,11 @@ final class SuggestionBarView: NSView {
         hoveredIndex = nil
         pressedIndex = nil
         self.caption = caption
-        captionWidth = 0
+        captionLineHeight = 0
         if !caption.isEmpty {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
-                .foregroundColor: AppConfig.Colors.candidateCaption,
-            ]
-            let size = (caption as NSString).size(withAttributes: attributes)
-            captionWidth = ceil(size.width) + itemPadding * 2
+            let capFont = NSFont.systemFont(ofSize: fontSize * 0.55, weight: .regular)
+            let capSize = (caption as NSString).size(withAttributes: [.font: capFont])
+            captionLineHeight = ceil(capSize.height) + 5
         }
 
         if embeddedInTopBar {
@@ -155,27 +155,32 @@ final class SuggestionBarView: NSView {
     // MARK: - Geometry
 
     private var maxOffset: CGFloat {
-        max(0, contentWidth + sidePadding * 2 + captionWidth - bounds.width)
+        max(0, contentWidth + sidePadding * 2 - bounds.width)
     }
 
     private func clampOffset(_ x: CGFloat) -> CGFloat { min(max(0, x), maxOffset) }
 
+    /// The strip's height left to the candidate row once the caption's line
+    /// (if any) is taken off the top.
+    private var candidateAreaHeight: CGFloat { bounds.height - captionLineHeight }
+
     /// A candidate's pill in view coordinates (its text sits inside it).
     private func itemRect(_ i: Int) -> NSRect {
-        var x = sidePadding + captionWidth
+        var x = sidePadding
         for j in 0..<i { x += itemWidths[j] + itemSpacing }
-        return NSRect(x: x - scrollOffset, y: 0, width: itemWidths[i], height: bounds.height)
+        return NSRect(x: x - scrollOffset, y: 0, width: itemWidths[i], height: candidateAreaHeight)
     }
 
     private func itemIndex(at point: NSPoint) -> Int? {
-        guard point.x >= sidePadding + captionWidth - scrollOffset else { return nil }
+        guard point.y <= candidateAreaHeight else { return nil }   // the caption line is not a candidate
+        guard point.x >= sidePadding - scrollOffset else { return nil }
         for i in itemWidths.indices where itemRect(i).contains(point) { return i }
         return nil
     }
 
     /// Scroll just enough to bring a candidate fully into view.
     private func scrollToShow(_ i: Int) {
-        var x = sidePadding + captionWidth
+        var x = sidePadding
         for j in 0..<i { x += itemWidths[j] + itemSpacing }
         let w = itemWidths[i]
         if x - sidePadding < scrollOffset { scrollOffset = clampOffset(x - sidePadding) }
@@ -188,24 +193,28 @@ final class SuggestionBarView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard !titles.isEmpty || !caption.isEmpty else { return }
-        let pillHeight = max(0, bounds.height - 6)
-        let pillRadius = min(6, pillHeight / 2)
+        let areaTop = candidateAreaHeight
+        // The pinyin sits on its own tiny line at the top-left; the candidate
+        // row runs beneath it, full width, so no pinyin is mixed in.
         if !caption.isEmpty {
+            let capFont = NSFont.systemFont(ofSize: fontSize * 0.55, weight: .regular)
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: fontSize * 0.8, weight: .regular),
+                .font: capFont,
                 .foregroundColor: AppConfig.Colors.candidateCaption,
             ]
             let size = (caption as NSString).size(withAttributes: attributes)
-            (caption as NSString).draw(at: NSPoint(x: sidePadding,
-                                                   y: (bounds.height - size.height) / 2),
-                                      withAttributes: attributes)
+            (caption as NSString).draw(
+                at: NSPoint(x: sidePadding, y: areaTop + (captionLineHeight - size.height) / 2),
+                withAttributes: attributes)
         }
+        let pillHeight = max(0, areaTop - 6)
+        let pillRadius = min(6, pillHeight / 2)
         for i in titles.indices {
             let rect = itemRect(i)
             guard rect.maxX >= 0, rect.minX <= bounds.width else { continue }
             let highlighted = i == pickedIndex || i == hoveredIndex
             if highlighted {
-                let pill = NSBezierPath(roundedRect: NSRect(x: rect.minX, y: (bounds.height - pillHeight) / 2,
+                let pill = NSBezierPath(roundedRect: NSRect(x: rect.minX, y: (areaTop - pillHeight) / 2,
                                                             width: rect.width, height: pillHeight),
                                         xRadius: pillRadius, yRadius: pillRadius)
                 AppConfig.Colors.keyHover.setFill()
@@ -213,7 +222,7 @@ final class SuggestionBarView: NSView {
             }
             let title = highlighted ? titles[i].lit : titles[i].rest
             let size = title.size()
-            title.draw(at: NSPoint(x: rect.minX + itemPadding, y: (bounds.height - size.height) / 2))
+            title.draw(at: NSPoint(x: rect.minX + itemPadding, y: (areaTop - size.height) / 2))
         }
     }
 

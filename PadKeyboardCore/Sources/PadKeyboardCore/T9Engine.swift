@@ -283,6 +283,53 @@ public final class T9Engine {
         return out
     }
 
+    /// All full syllable segmentations of `digits` as token lists, best first:
+    /// `9426` yields `[["xian"], ["xi", "an"]]`. Empty when the digits cannot
+    /// be cut entirely into real syllables, so the caller can tell "no reading"
+    /// apart from the raw-letter fallback of `pinyinReadings` (`999` → `www`).
+    func readingPaths(forDigits digits: String, breaks: [Int] = [],
+                      limit: Int = 24) -> [[String]] {
+        guard !digits.isEmpty, digits.allSatisfy({ $0 >= "2" && $0 <= "9" }),
+              limit > 0 else { return [] }
+        var paths: [[String]] = []
+        for reading in pinyinReadings(forDigits: digits, breaks: breaks, limit: limit) {
+            let tokens = reading.split(separator: "'").map(String.init)
+            guard tokens.allSatisfy({ isRealSyllable($0) }) else { continue }
+            paths.append(tokens)
+            if paths.count >= limit { break }
+        }
+        return paths
+    }
+
+    /// The readings to offer for the next syllable in the 九宫格's left column,
+    /// given the syllables already pinned, most common first. Empty when every
+    /// syllable is pinned or the digits have no real reading.
+    func readingOptions(forDigits digits: String, breaks: [Int] = [],
+                        pinned: [String] = [], limit: Int = 24) -> [String] {
+        var options: [String] = []
+        var seen = Set<String>()
+        for path in readingPaths(forDigits: digits, breaks: breaks, limit: limit)
+        where path.count > pinned.count {
+            guard Array(path.prefix(pinned.count)) == pinned else { continue }
+            let next = path[pinned.count]
+            if seen.insert(next).inserted { options.append(next) }
+        }
+        return options.sorted { syllableWeight($0) > syllableWeight($1) }
+    }
+
+    /// Whether `pinyin` is a real syllable spelling in the single-character
+    /// table (not a raw-letter fallback like `www`).
+    private func isRealSyllable(_ pinyin: String) -> Bool {
+        guard let code = Self.digits(forPinyin: pinyin) else { return false }
+        return syllableSpellings[code]?.contains(where: { $0.pinyin == pinyin }) ?? false
+    }
+
+    /// The dictionary weight of a syllable spelling, for ordering the column.
+    private func syllableWeight(_ pinyin: String) -> Int {
+        guard let code = Self.digits(forPinyin: pinyin) else { return 0 }
+        return syllableSpellings[code]?.first(where: { $0.pinyin == pinyin })?.weight ?? 0
+    }
+
     /// Readings of one uninterrupted run of digits (between two 分词 dividers).
     private func chunkReadings(_ digits: String, limit: Int) -> [String] {
         let chars = Array(digits)
@@ -560,9 +607,10 @@ public final class T9Engine {
         return Array(found.prefix(limit))
     }
 
-    /// Candidates whose pinyin syllables match a reading chosen in the 九宫格
-    /// left column: exact syllable equality for whole words, or the reading as
-    /// a syllable prefix for words longer than what has been typed. Unlike
+    /// Candidates whose pinyin syllables start with a reading chosen in the
+    /// 九宫格 left column. The chosen reading may be a full segmentation of
+    /// the typed digits or only a prefix of it (a few syllables pinned so
+    /// far), so the match is a syllable-prefix match either way. Unlike
     /// `ranked`, this walks the whole prefix range because the best-scoring
     /// words of a key may be homophones of another reading (`68` carries 女,
     /// 木 and 欧 in one key).
@@ -575,17 +623,11 @@ public final class T9Engine {
         while i < keys.count, keys[i].hasPrefix(digits) {
             let key = keys[i]
             i += 1
-            let exact = key.count == typed
             for entry in (byDigits[key] ?? []) {
                 let tokens = Self.pinyinTokens(entry.pinyin)
                 guard !tokens.isEmpty else { continue }
-                let matches: Bool
-                if exact {
-                    matches = tokens == wanted
-                } else {
-                    matches = tokens.count >= wanted.count
-                        && Array(tokens.prefix(wanted.count)) == wanted
-                }
+                let matches = tokens.count >= wanted.count
+                    && Array(tokens.prefix(wanted.count)) == wanted
                 guard matches else { continue }
                 found.append(T9Candidate(
                     text: entry.text, digits: key,

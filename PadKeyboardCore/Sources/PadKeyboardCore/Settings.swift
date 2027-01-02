@@ -50,6 +50,13 @@ public struct Settings: Codable, Equatable {
         "How are you?",
     ]
 
+    /// Factory order of the top-bar tool icons. The app maps these string ids
+    /// onto its own tools; ids it does not recognise are dropped, and tools the
+    /// user has never reordered are appended in this order.
+    public static let defaultToolOrder = [
+        "settings", "keyboard", "emoji", "appSwitcher", "clipboard",
+    ]
+
     /// Keyboard size as a percentage; 100% == `baseScale`.
     public var sizePercent: Int {
         didSet { sizePercent = Settings.clampPercent(sizePercent) }
@@ -173,6 +180,11 @@ public struct Settings: Codable, Equatable {
     /// User-defined phrases opened by the list key, inserted on tap.
     public var savedPhrases: [String]
 
+    /// Order of the top-bar tool icons, as the string ids in `defaultToolOrder`.
+    /// Reordered by long-pressing an icon and dragging; the app maps each id to
+    /// its tool and drops ids it does not know.
+    public var toolOrder: [String]
+
     // MARK: - 九宫格 (T9)
 
     /// How many candidates the 九宫格 strip offers.
@@ -246,10 +258,11 @@ public struct Settings: Codable, Equatable {
                 suggestNextWord: Bool = true,
                 spaceAfterSuggestion: Bool = true,
                 savedPhrases: [String] = Settings.defaultGreetings,
+                toolOrder: [String] = Settings.defaultToolOrder,
                 launcherWidth: Int = 50,
                 launcherOpacityPercent: Int = 100,
                 topBarShow: Bool = true,
-                topBarHeight: Int = 36,
+                topBarHeight: Int = 44,
                 bottomBarShow: Bool = true,
                 bottomBarHeight: Int = 28,
                 dragToMove: Bool = true,
@@ -296,6 +309,7 @@ public struct Settings: Codable, Equatable {
         self.showHideFade = showHideFade
         self.theme = theme
         self.savedPhrases = savedPhrases
+        self.toolOrder = Self.sanitizeToolOrder(toolOrder)
         self.launcherWidth = Settings.clampLauncherWidth(launcherWidth)
         self.launcherOpacityPercent = Settings.clampLauncherOpacity(launcherOpacityPercent)
         self.topBarShow = topBarShow
@@ -378,6 +392,25 @@ public struct Settings: Codable, Equatable {
         min(dragCooldownRange.upperBound, max(dragCooldownRange.lowerBound, ms))
     }
 
+    /// Keep the tool order to known ids, one of each, and fold in any id the
+    /// saved list is missing so a future tool still gets a place. The app maps
+    /// ids onto tools, so a stale id (a tool that no longer exists) is dropped
+    /// here rather than shown as a dead icon.
+    public static func sanitizeToolOrder(_ order: [String]) -> [String] {
+        let known = Set(defaultToolOrder)
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in order where known.contains(id) && !seen.contains(id) {
+            seen.insert(id)
+            result.append(id)
+        }
+        for id in defaultToolOrder where !seen.contains(id) {
+            seen.insert(id)
+            result.append(id)
+        }
+        return result
+    }
+
     // Decode leniently so older saved settings (missing new keys) still load.
     private enum CodingKeys: String, CodingKey {
         case sizePercent, showSuggestions, learnWords, suggestNextWord, spaceAfterSuggestion, savedPhrases, launcherWidth, launcherOpacityPercent,
@@ -388,7 +421,7 @@ public struct Settings: Codable, Equatable {
              appPanelIconSpacing, appPanelEdgeSpacing,
              t9CandidateLimit, t9FuzzyPinyin, t9Traditional,
              t9LearnWords, t9ShowsPinyin,
-             nineKeySymbols, numberPageSymbols
+             nineKeySymbols, numberPageSymbols, toolOrder
     }
 
     public init(from decoder: Decoder) throws {
@@ -402,7 +435,7 @@ public struct Settings: Codable, Equatable {
         self.launcherWidth = Settings.clampLauncherWidth(try c.decodeIfPresent(Int.self, forKey: .launcherWidth) ?? 50)
         self.launcherOpacityPercent = Settings.clampLauncherOpacity(try c.decodeIfPresent(Int.self, forKey: .launcherOpacityPercent) ?? 100)
         self.topBarShow = try c.decodeIfPresent(Bool.self, forKey: .topBarShow) ?? true
-        self.topBarHeight = Settings.clampTopBarHeight(try c.decodeIfPresent(Int.self, forKey: .topBarHeight) ?? 36)
+        self.topBarHeight = Settings.clampTopBarHeight(try c.decodeIfPresent(Int.self, forKey: .topBarHeight) ?? 44)
         self.bottomBarShow = try c.decodeIfPresent(Bool.self, forKey: .bottomBarShow) ?? true
         self.bottomBarHeight = Settings.clampBottomBarHeight(try c.decodeIfPresent(Int.self, forKey: .bottomBarHeight) ?? 28)
         self.dragToMove = try c.decodeIfPresent(Bool.self, forKey: .dragToMove) ?? true
@@ -454,5 +487,7 @@ public struct Settings: Codable, Equatable {
             try c.decodeIfPresent([String].self, forKey: .nineKeySymbols) ?? KeyboardLayout.nineKeySymbols)
         self.numberPageSymbols = SymbolList.sanitize(
             try c.decodeIfPresent([String].self, forKey: .numberPageSymbols) ?? KeyboardLayout.numberPageSymbols)
+        self.toolOrder = Settings.sanitizeToolOrder(
+            try c.decodeIfPresent([String].self, forKey: .toolOrder) ?? Settings.defaultToolOrder)
     }
 }

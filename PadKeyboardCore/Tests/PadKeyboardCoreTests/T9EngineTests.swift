@@ -361,6 +361,27 @@ final class T9EngineTests: XCTestCase {
         XCTAssertEqual(e.pinyinReadings(forDigits: "9426", breaks: [2]), ["xi'an"])
     }
 
+    func testReadingPathsListTokenSegmentations() {
+        let e = readingEngine
+        XCTAssertEqual(e.readingPaths(forDigits: "68"), [["mu"], ["nu"], ["nv"], ["ou"]])
+        XCTAssertEqual(e.readingPaths(forDigits: "9426"), [["xian"], ["xi", "an"]])
+        XCTAssertEqual(e.readingPaths(forDigits: "9426", breaks: [2]), [["xi", "an"]])
+        // A run with no full syllable segmentation has no paths: the
+        // raw-letter fallback (999 → www) is filtered out.
+        XCTAssertEqual(e.readingPaths(forDigits: "999"), [])
+        XCTAssertTrue(e.readingPaths(forDigits: "1").isEmpty)
+    }
+
+    func testReadingOptionsOfferNextSyllableByFrequency() {
+        let e = readingEngine
+        XCTAssertEqual(e.readingOptions(forDigits: "68"), ["nv", "mu", "nu", "ou"])
+        XCTAssertEqual(e.readingOptions(forDigits: "68", pinned: ["nv"]), [])
+        XCTAssertEqual(e.readingOptions(forDigits: "9426"), ["xi", "xian"])
+        XCTAssertEqual(e.readingOptions(forDigits: "9426", pinned: ["xi"]), ["an"])
+        XCTAssertEqual(e.readingOptions(forDigits: "9426", pinned: ["xi", "an"]), [])
+        XCTAssertEqual(e.readingOptions(forDigits: "999"), [])
+    }
+
     func testReadingFilterKeepsOnlyThatPinyinsWords() {
         let e = readingEngine
         XCTAssertEqual(e.candidates(for: "68", reading: "ou").map(\.text), ["欧", "偶"])

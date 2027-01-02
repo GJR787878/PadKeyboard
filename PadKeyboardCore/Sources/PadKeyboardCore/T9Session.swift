@@ -34,30 +34,30 @@ public struct T9Offer: Equatable {
     /// The candidates, best first.
     public var candidates: [T9Candidate]
     /// The pinyin of what is typed, as far as it can be read — `ni hao` for
-    /// 64426. Empty when nothing is typed.
+    /// 64426. While syllables are being pinned it also shows the progress,
+    /// e.g. `mi gan …`. Empty when nothing is typed.
     public var pinyin: String
     /// The digits typed so far.
     public var digits: String
-    /// Every pinyin combination the typed digits can stand for, e.g. `mu`,
-    /// `nu`, `nv`, `ou` for 68 — offered in the 九宫格's left column while
-    /// composing.
+    /// The readings to offer for the next syllable in the 九宫格's left
+    /// column, most common first. Empty when there is nothing left to choose:
+    /// every syllable is pinned, or the digits have no real syllable reading.
     public var readings: [String]
-    /// The combination picked from that column, if any. When set, the
-    /// candidates above are only the words reading that pinyin.
-    public var selectedReading: String?
+    /// The syllables picked so far, in order, e.g. `["mi", "gan"]`.
+    public var pinnedReadings: [String]
 
     public static let none = T9Offer(candidates: [], pinyin: "", digits: "",
-                                     readings: [], selectedReading: nil)
+                                     readings: [], pinnedReadings: [])
 
     public var isEmpty: Bool { candidates.isEmpty }
 
     public init(candidates: [T9Candidate], pinyin: String, digits: String,
-                readings: [String] = [], selectedReading: String? = nil) {
+                readings: [String] = [], pinnedReadings: [String] = []) {
         self.candidates = candidates
         self.pinyin = pinyin
         self.digits = digits
         self.readings = readings
-        self.selectedReading = selectedReading
+        self.pinnedReadings = pinnedReadings
     }
 }
 
@@ -102,9 +102,9 @@ public final class T9Session {
     /// Digit offsets where the user pressed 分词. Each marks a syllable
     /// boundary that candidate readings must respect.
     public private(set) var breaks: [Int] = []
-    /// The pinyin combination chosen in the left column for the current
-    /// digits. Cleared whenever the digits, breaks or composition change.
-    public private(set) var selectedReading: String?
+    /// The syllables picked in the left column so far, in order. Cleared
+    /// whenever the digits, breaks or composition change.
+    public private(set) var pinnedReadings: [String] = []
     public var lexicon = T9UserLexicon()
 
     /// Read on every use: the settings as they are now.
@@ -135,17 +135,23 @@ public final class T9Session {
         guard !digits.isEmpty else { return .none }
         let o = options()
         let boost = lexicon.boosts()
-        let readings = engine.pinyinReadings(forDigits: digits, breaks: breaks)
-        let activeReading = selectedReading.flatMap { readings.contains($0) ? $0 : nil }
-        var out: [T9Candidate] = []
+        let next = engine.readingOptions(forDigits: digits, breaks: breaks,
+                                         pinned: pinnedReadings)
+        var out: [T9Candidate]
 
         // Only dictionary words and phrases. The old 整句 DP stitched single
         // characters together with their raw frequencies and put nonsense
         // ahead of real words (ni hao → 你哈哦, hao de → 哈哦呃呃). Dropping
-        // that synthetic sentence keeps 你好 / 好的 / 没问题 first.
-        out.append(contentsOf: engine.candidates(for: digits, limit: o.candidateLimit,
-                                                 fuzzy: o.fuzzy, boost: boost,
-                                                 breaks: breaks, reading: activeReading))
+        // that synthetic sentence keeps 你好 / 好的 / 没问题 first. Once some
+        // syllables are pinned, only words matching that reading prefix stay.
+        if pinnedReadings.isEmpty {
+            out = engine.candidates(for: digits, limit: o.candidateLimit,
+                                    fuzzy: o.fuzzy, boost: boost, breaks: breaks)
+        } else {
+            out = engine.candidates(for: digits, limit: o.candidateLimit,
+                                    fuzzy: o.fuzzy, boost: boost, breaks: breaks,
+                                    reading: pinnedReadings.joined(separator: "'"))
+        }
 
         dictionarySpelling = [:]
         if o.traditional {
@@ -161,21 +167,32 @@ public final class T9Session {
         // sentence and a word); keep the first, which is the best.
         var seen = Set<String>()
         let unique = out.filter { seen.insert($0.text).inserted }
-        let caption = activeReading.map { $0.replacingOccurrences(of: "'", with: " ") }
-            ?? engine.pinyin(forDigits: digits, breaks: breaks) ?? ""
+        let caption: String
+        if pinnedReadings.isEmpty {
+            caption = engine.pinyin(forDigits: digits, breaks: breaks) ?? ""
+        } else {
+            caption = pinnedReadings.joined(separator: " ") + (next.isEmpty ? "" : " …")
+        }
         return T9Offer(candidates: Array(unique.prefix(o.candidateLimit)),
                        pinyin: caption,
                        digits: digits,
-                       readings: readings,
-                       selectedReading: activeReading)
+                       readings: next,
+                       pinnedReadings: pinnedReadings)
     }
 
-    /// Pick one of the pinyin combinations offered by `offer().readings`.
-    /// The next `offer()` only carries candidates reading that pinyin.
-    public func selectReading(_ reading: String) {
-        guard isComposing else { return }
-        let available = engine.pinyinReadings(forDigits: digits, breaks: breaks)
-        selectedReading = available.contains(reading) ? reading : nil
+    /// Pick one of the readings offered by `offer().readings` for the next
+    /// syllable. Returns false when the reading is not on offer (the column is
+    /// showing symbols, or the item is stale). Nothing is pinned until the user
+    /// picks, so a word still being typed (e.g. `546` for 经济) keeps its
+    /// longer candidates until then.
+    @discardableResult
+    public func selectReading(_ reading: String) -> Bool {
+        guard isComposing else { return false }
+        let next = engine.readingOptions(forDigits: digits, breaks: breaks,
+                                         pinned: pinnedReadings)
+        guard next.contains(reading) else { return false }
+        pinnedReadings.append(reading)
+        return true
     }
 
     /// What a key does. Returns what the layout still has to send.
@@ -185,7 +202,7 @@ public final class T9Session {
         case .digit(let d):
             guard d >= "2", d <= "9" else { return .passThrough }
             digits.append(d)
-            selectedReading = nil
+            pinnedReadings = []
             return .handled
         case .space:
             guard !digits.isEmpty else { return .nothingToCommit }
@@ -194,7 +211,7 @@ public final class T9Session {
         case .segment:
             guard !digits.isEmpty else { return .passThrough }
             if breaks.last != digits.count { breaks.append(digits.count) }
-            selectedReading = nil
+            pinnedReadings = []
             return .handled
         case .backspace:
             guard !digits.isEmpty else { return .nothingToCommit }
@@ -206,7 +223,7 @@ public final class T9Session {
                 digits.removeLast()
                 breaks.removeAll { $0 > digits.count }
             }
-            selectedReading = nil
+            pinnedReadings = []
             return .handled
         case .clear:
             resetComposition()
@@ -252,6 +269,6 @@ public final class T9Session {
     private func resetComposition() {
         digits = ""
         breaks = []
-        selectedReading = nil
+        pinnedReadings = []
     }
 }

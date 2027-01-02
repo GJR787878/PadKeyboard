@@ -110,7 +110,7 @@ final class SettingsTests: XCTestCase {
     }
 
     func testTopBarDefaultAndClamp() {
-        XCTAssertEqual(Settings().topBarHeight, 36)
+        XCTAssertEqual(Settings().topBarHeight, 44)
         XCTAssertEqual(Settings(topBarHeight: 5).topBarHeight, 20)
         XCTAssertEqual(Settings(topBarHeight: 99).topBarHeight, 60)
         var s = Settings()
@@ -128,7 +128,7 @@ final class SettingsTests: XCTestCase {
     func testDecodesLegacyWithoutTopBar() throws {
         let json = Data(#"{"sizePercent":100}"#.utf8)
         let s = try JSONDecoder().decode(Settings.self, from: json)
-        XCTAssertEqual(s.topBarHeight, 36)
+        XCTAssertEqual(s.topBarHeight, 44)
     }
 
     func testDragDefaultsClampAndRoundTrip() {

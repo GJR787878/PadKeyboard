@@ -76,22 +76,53 @@ final class PointerButton: NSButton {
 
 final class CustomStatusBar: NSView {
 
-    enum Tool { case settings, keyboard, emoji, appSwitcher, clipboard }
+    enum Tool: String, CaseIterable {
+        case settings, keyboard, emoji, appSwitcher, clipboard
 
-    private let settingsBtn = PointerButton()
-    private let keyboardBtn = PointerButton()
-    private let emojiBtn = PointerButton()
-    private let appSwitcherBtn = PointerButton()
-    private let clipboardBtn = PointerButton()
+        var symbol: String {
+            switch self {
+            case .settings:    return "gearshape.fill"
+            case .keyboard:    return "keyboard"
+            case .emoji:       return "face.smiling"
+            case .appSwitcher: return "square.grid.2x2"
+            case .clipboard:   return "doc.on.clipboard"
+            }
+        }
+        var label: String {
+            switch self {
+            case .settings:    return "设置"
+            case .keyboard:    return "键盘"
+            case .emoji:       return "表情"
+            case .appSwitcher: return "应用切换"
+            case .clipboard:   return "剪贴板"
+            }
+        }
+    }
+
+    private var toolButtons: [Tool: PointerButton] = [:]
+    private var toolOrder: [Tool] = []
     private let minimizeBtn = PointerButton()
     private let permissionBtn = PointerButton()
-    private var toolButtons: [PointerButton] = []
+    /// Keyboard zoom relative to 100% — set by the owner whenever the keyboard
+    /// is resized. Everything inside the bar (chips, glyphs, gaps) is sized at
+    /// its 100% value × zoom, so the toolbar scales with the keys instead of
+    /// staying full-size over a shrunk keyboard.
+    var zoom: CGFloat = 1 {
+        didSet { if zoom != oldValue { applyZoom() } }
+    }
 
     var onOpenSettings: (() -> Void)?
     var onOpenKeyboardMenu: (() -> Void)?
     var onOpenEmoji: (() -> Void)?
     var onOpenAppSwitcher: (() -> Void)?
     var onOpenClipboard: (() -> Void)?
+    /// Called with the tool ids in their new order after the user finishes
+    /// reordering by long-press + drag.
+    var onReorder: (([String]) -> Void)?
+
+    private var isJiggling = false
+    private var longPressTimer: Timer?
+    private var reorderDraggingTool: Tool?
 
     private var permissionTimer: Timer?
     private var selectedChineseLayoutID: UUID = KeyboardLayout.nineKeyID
@@ -107,18 +138,10 @@ final class CustomStatusBar: NSView {
     private func setup() {
         wantsLayer = true
         layer?.backgroundColor = AppConfig.Colors.statusBarBg.darkCGColor
-        setupToolButton(settingsBtn, symbol: "gearshape.fill", label: "设置", action: #selector(settingsTapped))
-        setupToolButton(keyboardBtn, symbol: "keyboard", label: "键盘", action: #selector(keyboardTapped))
-        setupToolButton(emojiBtn, symbol: "face.smiling", label: "表情", action: #selector(emojiTapped))
-        setupToolButton(appSwitcherBtn, symbol: "square.grid.2x2", label: "应用切换", action: #selector(appSwitcherTapped))
-        setupToolButton(clipboardBtn, symbol: "doc.on.clipboard", label: "剪贴板", action: #selector(clipboardTapped))
+        for tool in Tool.allCases { setupToolButton(tool) }
+        toolOrder = Self.order(from: Settings.defaultToolOrder)
         setupMinimizeButton()
         setupPermissionButton()
-
-        // The chips are laid out by hand in -layout(): NSButton's alignment-rect
-        // insets on this macOS vary per symbol, so Auto Layout used to give
-        // each icon a different-sized outer frame.
-        toolButtons = [settingsBtn, keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn]
 
         let recognizer = DirectTouchRecognizer(target: nil, action: nil)
         recognizer.onTouches = { [weak self] event in self?.handleTouch(event) }
@@ -134,13 +157,19 @@ final class CustomStatusBar: NSView {
         super.layout()
         // Every chip — tools, minimise and the permission alert — is the same
         // square, centred vertically, so no icon looks bigger than its peers.
-        let side = min(28, max(14, bounds.height - 8))
-        let radius = min(13, side / 2)
+        // The whole bar shrinks and grows with the keyboard (`zoom`): the chips,
+        // the gaps between them and the side margins all scale together, so a
+        // small keyboard does not keep a full-size toolbar floating over it.
+        let z = zoom
+        let baseSide = min(28, max(14, bounds.height / z - 8))
+        let side = baseSide * z
+        let radius = min(13, baseSide / 2) * z
         let y = (bounds.height - side) / 2
-        let gap: CGFloat = 4
-        let edge: CGFloat = 10
+        let gap: CGFloat = 4 * z
+        let edge: CGFloat = 10 * z
         var x = edge
-        for button in toolButtons {
+        for tool in toolOrder {
+            guard let button = toolButtons[tool] else { continue }
             button.frame = NSRect(x: x, y: y, width: side, height: side)
             button.layer?.cornerRadius = radius
             x += side + gap
@@ -151,32 +180,30 @@ final class CustomStatusBar: NSView {
         permissionBtn.layer?.cornerRadius = radius
     }
 
-    private func setupToolButton(_ button: PointerButton, symbol: String, label: String, action: Selector) {
+    private func setupToolButton(_ tool: Tool) {
+        let button = PointerButton()
         button.isBordered = false
         button.imagePosition = .imageOnly
-        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label) {
+        if let image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.label) {
             let cfg = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)
             button.image = image.withSymbolConfiguration(cfg)
         }
         button.contentTintColor = AppConfig.Colors.barIconTint
         button.target = self
-        button.action = action
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
+        button.action = #selector(toolTapped(_:))
+        button.toolTip = tool.label
+        button.setAccessibilityLabel(tool.label)
         button.wantsLayer = true
         button.layer?.cornerRadius = 13
         button.layer?.masksToBounds = true
         button.layer?.backgroundColor = AppConfig.Colors.layoutChipBg.darkCGColor
         addSubview(button)
+        toolButtons[tool] = button
     }
 
     /// Light the tool whose full-area panel is open.
     func setActiveTool(_ tool: Tool?) {
-        let pairs: [(Tool, PointerButton)] = [
-            (.settings, settingsBtn), (.keyboard, keyboardBtn), (.emoji, emojiBtn),
-            (.appSwitcher, appSwitcherBtn), (.clipboard, clipboardBtn),
-        ]
-        for (kind, button) in pairs {
+        for (kind, button) in toolButtons {
             let on = kind == tool
             button.layer?.backgroundColor = on
                 ? NSColor.systemBlue.withAlphaComponent(0.78).cgColor
@@ -188,15 +215,61 @@ final class CustomStatusBar: NSView {
     func setChineseLayout(_ id: UUID) {
         selectedChineseLayoutID = id
         let name = id == KeyboardLayout.pinyin26ID ? "全键盘拼音" : "九宫格拼音"
-        keyboardBtn.toolTip = "键盘（当前：\(name)）"
-        keyboardBtn.setAccessibilityLabel(keyboardBtn.toolTip)
+        guard let button = toolButtons[.keyboard] else { return }
+        button.toolTip = "键盘（当前：\(name)）"
+        button.setAccessibilityLabel(button.toolTip)
     }
 
-    @objc private func settingsTapped() { onOpenSettings?() }
-    @objc private func keyboardTapped() { onOpenKeyboardMenu?() }
-    @objc private func emojiTapped() { onOpenEmoji?() }
-    @objc private func appSwitcherTapped() { onOpenAppSwitcher?() }
-    @objc private func clipboardTapped() { onOpenClipboard?() }
+    /// Adopt the persisted icon order (string ids), folding in any tool that a
+    /// newer build added after the saved order was written.
+    func setToolOrder(_ strings: [String]) {
+        let order = Self.order(from: strings)
+        if order != toolOrder {
+            toolOrder = order
+            needsLayout = true
+        }
+    }
+
+    /// Re-size every glyph to the current zoom (the chips' frames follow in
+    /// `layout()`), so the icons shrink and grow with the bar they sit in.
+    private func applyZoom() {
+        let toolCfg = NSImage.SymbolConfiguration(pointSize: 15.5 * zoom, weight: .medium)
+        for tool in Tool.allCases {
+            guard let button = toolButtons[tool],
+                  let image = NSImage(systemSymbolName: tool.symbol, accessibilityDescription: tool.label) else { continue }
+            button.image = image.withSymbolConfiguration(toolCfg)
+        }
+        if let image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "隐藏键盘") {
+            minimizeBtn.image = image.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 15 * zoom, weight: .semibold))
+        }
+        if let image = NSImage(systemSymbolName: "exclamationmark.triangle.fill",
+                               accessibilityDescription: "需开启辅助功能") {
+            permissionBtn.image = image.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: 12 * zoom, weight: .semibold))
+        }
+        needsLayout = true
+    }
+
+    @objc private func toolTapped(_ sender: NSButton) {
+        guard let tool = toolButtons.first(where: { $0.value === sender })?.key else { return }
+        switch tool {
+        case .settings:    onOpenSettings?()
+        case .keyboard:    onOpenKeyboardMenu?()
+        case .emoji:       onOpenEmoji?()
+        case .appSwitcher: onOpenAppSwitcher?()
+        case .clipboard:   onOpenClipboard?()
+        }
+    }
+
+    private static func order(from strings: [String]) -> [Tool] {
+        var order: [Tool] = []
+        for string in strings {
+            if let tool = Tool(rawValue: string), !order.contains(tool) { order.append(tool) }
+        }
+        for tool in Tool.allCases where !order.contains(tool) { order.append(tool) }
+        return order
+    }
 
     private func setupMinimizeButton() {
         minimizeBtn.isBordered             = false
@@ -245,7 +318,7 @@ final class CustomStatusBar: NSView {
     private func refreshPermission() {
         let trusted = AXIsProcessTrusted()
         permissionBtn.isHidden = trusted
-        for button in [keyboardBtn, emojiBtn, appSwitcherBtn, clipboardBtn] {
+        for (tool, button) in toolButtons where tool != .settings {
             button.isHidden = !trusted
         }
     }
@@ -297,17 +370,29 @@ final class CustomStatusBar: NSView {
         mouseDidDrag = false
         dragStartScreen = NSEvent.mouseLocation
         dragStartOrigin = window?.frame.origin ?? .zero
-        pressedControl = control(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        pressedControl = control(at: point)
         pressedControl?.highlight(true)
+        if isJiggling {
+            reorderDraggingTool = tool(at: point)
+        } else if let tool = tool(at: point) {
+            startLongPress(for: tool)
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard mouseIsDown, let window else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        if isJiggling {
+            if let tool = reorderDraggingTool { dragReorder(tool, toX: point.x) }
+            return
+        }
         let now = NSEvent.mouseLocation
         let dx = now.x - dragStartScreen.x
         let dy = now.y - dragStartScreen.y
         if !mouseDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
             mouseDidDrag = true
+            cancelLongPress()
             pressedControl?.highlight(false)
             KeyButton.isDraggingWindow = true
             NSCursor.closedHand.set()
@@ -320,9 +405,14 @@ final class CustomStatusBar: NSView {
     override func mouseUp(with event: NSEvent) {
         guard mouseIsDown else { return }
         mouseIsDown = false
+        cancelLongPress()
         let control = pressedControl
         pressedControl = nil
         control?.highlight(false)
+        if isJiggling {
+            reorderDraggingTool = nil
+            return
+        }
         if mouseDidDrag {
             mouseDidDrag = false
             KeyButton.isDraggingWindow = false
@@ -331,6 +421,11 @@ final class CustomStatusBar: NSView {
         } else {
             control?.performClick(nil)
         }
+    }
+
+    private func tool(at point: NSPoint) -> Tool? {
+        guard let control = control(at: point) else { return nil }
+        return toolButtons.first(where: { $0.value === control })?.key
     }
 
     private func isTracked(_ touch: NSTouch) -> Bool {
@@ -360,18 +455,30 @@ final class CustomStatusBar: NSView {
             touchDidDrag = false
             touchStartScreen = touchScreenPoint(touch, in: self)
             touchStartOrigin = window?.frame.origin ?? .zero
-            touchPressedControl = control(at: localPoint(for: touch))
+            let point = localPoint(for: touch)
+            touchPressedControl = control(at: point)
             touchPressedControl?.highlight(true)
+            if isJiggling {
+                reorderDraggingTool = tool(at: point)
+            } else if let tool = tool(at: point) {
+                startLongPress(for: tool)
+            }
         }
     }
 
     private func moveTouch(_ touch: NSTouch) {
         guard let window else { return }
+        let point = localPoint(for: touch)
+        if isJiggling {
+            if let tool = reorderDraggingTool { dragReorder(tool, toX: point.x) }
+            return
+        }
         let now = touchScreenPoint(touch, in: self)
         let dx = now.x - touchStartScreen.x
         let dy = now.y - touchStartScreen.y
         if !touchDidDrag, abs(dx) > dragThreshold || abs(dy) > dragThreshold {
             touchDidDrag = true
+            cancelLongPress()
             touchPressedControl?.highlight(false)
             KeyButton.isDraggingWindow = true
             NSCursor.closedHand.set()
@@ -387,13 +494,92 @@ final class CustomStatusBar: NSView {
         trackedTouch = nil
         touchDidDrag = false
         touchPressedControl = nil
+        cancelLongPress()
         control?.highlight(false)
+        if isJiggling {
+            reorderDraggingTool = nil
+            return
+        }
         if wasDrag {
             KeyButton.isDraggingWindow = false
             KeyButton.lastWindowDragEnd = Date()
             NSCursor.arrow.set()
         } else if !cancelled {
             control?.performClick(nil)
+        }
+    }
+
+    // MARK: - Long-press reorder ("jiggle" mode)
+
+    private func startLongPress(for tool: Tool) {
+        cancelLongPress()
+        longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            guard self.mouseIsDown || self.trackedTouch != nil else { return }
+            guard !self.mouseDidDrag, !self.touchDidDrag else { return }
+            self.enterJiggleMode()
+        }
+    }
+
+    private func cancelLongPress() {
+        longPressTimer?.invalidate()
+        longPressTimer = nil
+    }
+
+    private func enterJiggleMode() {
+        guard !isJiggling else { return }
+        isJiggling = true
+        pressedControl?.highlight(false)
+        touchPressedControl?.highlight(false)
+        startWobble()
+    }
+
+    /// Leave reorder mode, keeping whatever order was arranged. Called by the
+    /// owner when the user taps anywhere in the keyboard's input area.
+    func stopJiggle() {
+        guard isJiggling else { return }
+        isJiggling = false
+        cancelLongPress()
+        reorderDraggingTool = nil
+        stopWobble()
+        needsLayout = true
+        onReorder?(toolOrder.map(\.rawValue))
+    }
+
+    private func dragReorder(_ tool: Tool, toX x: CGFloat) {
+        var order = toolOrder
+        guard let current = order.firstIndex(of: tool) else { return }
+        var target = 0
+        for other in order where other != tool {
+            if let button = toolButtons[other], x > button.frame.midX { target += 1 }
+        }
+        target = min(max(0, target), order.count - 1)
+        guard target != current else { return }
+        order.remove(at: current)
+        order.insert(tool, at: target)
+        toolOrder = order
+        layout()
+        if let button = toolButtons[tool] {
+            button.frame.origin.x = x - button.frame.width / 2
+        }
+    }
+
+    private func startWobble() {
+        for tool in toolOrder {
+            guard let button = toolButtons[tool] else { continue }
+            let anim = CAKeyframeAnimation(keyPath: "transform.translation.x")
+            anim.values = [0, -2, 2, -1.5, 1.5, 0]
+            anim.keyTimes = [0, 0.2, 0.4, 0.6, 0.8, 1]
+            anim.duration = 0.5
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            button.layer?.add(anim, forKey: "wobble")
+        }
+    }
+
+    private func stopWobble() {
+        for tool in toolOrder {
+            toolButtons[tool]?.layer?.removeAnimation(forKey: "wobble")
         }
     }
 }
@@ -403,6 +589,10 @@ final class CustomStatusBar: NSView {
 private class DragHandle: NSView {
 
     private var touchDragger: TouchWindowDragger?
+    /// Keyboard zoom relative to 100%: the three grip dots scale with the bar.
+    var zoom: CGFloat = 1 {
+        didSet { if zoom != oldValue { needsDisplay = true } }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -422,8 +612,8 @@ private class DragHandle: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let dotDiameter: CGFloat = 6
-        let dotGap:      CGFloat = 8
+        let dotDiameter: CGFloat = 6 * zoom
+        let dotGap:      CGFloat = 8 * zoom
         let totalWidth = 3 * dotDiameter + 2 * dotGap
         var x = (bounds.width - totalWidth) / 2
         let y = (bounds.height - dotDiameter) / 2
@@ -1523,10 +1713,15 @@ class ViewController: NSViewController {
             : max(0, keyWidth * key.widthMultiplier + keySpacing * (key.widthMultiplier - 1))
     }
 
-    /// Top minimize strip — a fixed height in points (from Settings).
-    private var customStatusBarHeight: CGFloat { settings.topBarShow ? CGFloat(settings.topBarHeight) : 0 }
-    /// Bottom drag bar — a fixed height in points, or 0 when hidden.
-    private var dragBarHeight: CGFloat { settings.bottomBarShow ? CGFloat(settings.bottomBarHeight) : 0 }
+    /// How much the keyboard is zoomed relative to 100% (1 at 100%, 0.5–2.5
+    /// otherwise). The bars are part of the same floating window as the keys,
+    /// so their heights — and the chips drawn in them — ride along with it.
+    private var zoom: CGFloat { scale / CGFloat(Settings.baseScale) }
+    /// Top minimize strip — `topBarHeight` is its height at 100%; it scales
+    /// with the keyboard like every other part of the window.
+    private var customStatusBarHeight: CGFloat { settings.topBarShow ? CGFloat(settings.topBarHeight) * zoom : 0 }
+    /// Bottom drag bar — `bottomBarHeight` at 100%, scaled with the keyboard.
+    private var dragBarHeight: CGFloat { settings.bottomBarShow ? CGFloat(settings.bottomBarHeight) * zoom : 0 }
 
     // MARK: - Keyboard rows
 
@@ -1919,7 +2114,7 @@ class ViewController: NSViewController {
     // MARK: - Word prediction state
     private let suggestionBarSlots = 4
     /// Height of the candidate strip laid along the keyboard's top edge.
-    private var suggestionRowHeight: CGFloat { (keyFontSizePrimary * 1.7).rounded() }
+    private var suggestionRowHeight: CGFloat { (keyFontSizePrimary * 2.5).rounded() }
     private var suggestionPanel: NSPanel?
     private var clickMonitors: [Any] = []
     private var appActivation: NSObjectProtocol?
@@ -2005,6 +2200,15 @@ class ViewController: NSViewController {
             UserDefaults.standard.set(true, forKey: "padKeyboardRaisedTopBarApplied")
             if settings.topBarHeight < 36 {
                 settings.topBarHeight = 36
+                settingsStore.save(settings)
+            }
+        }
+        // The candidate strip is now two lines (a tiny pinyin line above the
+        // words), so the top bar needs a little more room than the older 36 pt.
+        if !UserDefaults.standard.bool(forKey: "padKeyboardTwoLineCandidatesApplied") {
+            UserDefaults.standard.set(true, forKey: "padKeyboardTwoLineCandidatesApplied")
+            if settings.topBarHeight < 44 {
+                settings.topBarHeight = 44
                 settingsStore.save(settings)
             }
         }
@@ -2163,6 +2367,7 @@ class ViewController: NSViewController {
 
         if settings.bottomBarShow {
             let handle = DragHandle(frame: NSRect(x: 0, y: 0, width: size.width, height: dragBarHeight))
+            handle.zoom = zoom
             view.addSubview(handle)
         }
 
@@ -2173,8 +2378,10 @@ class ViewController: NSViewController {
                 width: size.width,
                 height: customStatusBarHeight
             ))
+            statusBar.zoom = zoom
             statusBar.setChineseLayout(isChineseSideLayout ? layout.id : currentChineseLayoutID)
             statusBar.setActiveTool(activePanelTool)
+            statusBar.setToolOrder(settings.toolOrder)
             statusBar.onOpenSettings = { (NSApp.delegate as? AppDelegate)?.openSettings() }
             statusBar.onOpenKeyboardMenu = { [weak self] in self?.toggleAreaPanel(.keyboard) }
             statusBar.onOpenEmoji = { [weak self] in self?.toggleAreaPanel(.emoji) }
@@ -2184,6 +2391,11 @@ class ViewController: NSViewController {
                 self.appSwitcher.toggle(settings: self.settings, scale: self.scale, over: self.view.window)
             }
             statusBar.onOpenClipboard = { [weak self] in self?.toggleAreaPanel(.clipboard) }
+            statusBar.onReorder = { [weak self] order in
+                guard let self else { return }
+                self.settings.toolOrder = order
+                self.settingsStore.save(self.settings)
+            }
             statusBar.isHidden = !currentSuggestions.isEmpty
             view.addSubview(statusBar)
         }
@@ -2362,8 +2574,9 @@ class ViewController: NSViewController {
     /// pinyin combinations and filters the candidate strip; at rest it types
     /// the symbol as before.
     private func nineKeyColumnTapped(_ item: String) {
-        if nineKeySession.isComposing {
-            nineKeySession.selectReading(item)
+        // While composing, a tap that matches a reading pins that syllable and
+        // moves on; anything else (symbols at rest, a stale item) types as usual.
+        if nineKeySession.isComposing, nineKeySession.selectReading(item) {
             refreshNineKeyCandidates()
         } else {
             insertSymbolFromStrip(item)
@@ -2376,14 +2589,16 @@ class ViewController: NSViewController {
     /// readings of a syllable — `68` has mu, nu, nv, ou — are visible.
     private func updateNineKeyColumn(offer: T9Offer) {
         guard isNineKeyLayout, let column = nineKeyColumn else { return }
-        guard nineKeySession.isComposing else {
+        // Symbols at rest; the next-syllable readings while composing — but only
+        // while there is a real choice left. Once every syllable is pinned (or
+        // the digits have no reading), the column falls back to symbols.
+        guard nineKeySession.isComposing, !offer.readings.isEmpty else {
             column.setItems(currentNineKeySymbols, selectedIndex: nil, rowsPerPage: 3)
             return
         }
         let readings = offer.readings
-        let selected = offer.selectedReading.flatMap { readings.firstIndex(of: $0) }
         let rows = readings.count <= 3 ? 3 : min(max(readings.count, 4), 5)
-        column.setItems(readings, selectedIndex: selected, rowsPerPage: rows)
+        column.setItems(readings, selectedIndex: nil, rowsPerPage: rows)
     }
 
     /// Type a symbol picked from the scrollable left-hand column. On the
@@ -2419,6 +2634,11 @@ class ViewController: NSViewController {
 
     private func updateStatusBarTool() {
         view.subviews.compactMap { $0 as? CustomStatusBar }.first?.setActiveTool(activePanelTool)
+    }
+
+    /// End icon-reorder (jiggle) mode on the top bar, if it is active.
+    private func stopJiggle() {
+        view.subviews.compactMap { $0 as? CustomStatusBar }.first?.stopJiggle()
     }
 
     private func toggleAreaPanel(_ kind: KeyboardAreaPanelKind) {
@@ -2531,6 +2751,8 @@ class ViewController: NSViewController {
         defer { holdArmedModifiers() }
         // Ignore the stray click a head tracker emits at the end of a drag that just moved the window.
         if Date().timeIntervalSince(KeyButton.lastWindowDragEnd) < Double(settings.dragCooldownMs) / 1000 { return }
+        // A real key press is a tap in the input area: it ends icon reorder mode.
+        stopJiggle()
 
         guard let key = sender.identifier?.rawValue else {
             assertionFailure("Key button missing identifier — fix buildKeyboard()")
@@ -2588,6 +2810,7 @@ class ViewController: NSViewController {
         // Caps Lock uppercases letters only (Caps XOR Shift), like the real key.
         let isLetter = key.count == 1 && (key.first?.isLetter ?? false)
         let effectiveShift = isLetter ? (isShifted != isCapsLockOn) : isShifted
+
         KeySender.send(key, shifted: effectiveShift, modifiers: modifierFlags)
         updateTextTracker(key: key, shifted: effectiveShift, hasModifiers: !modifierFlags.isEmpty)
 
@@ -3488,7 +3711,8 @@ class ViewController: NSViewController {
                                         size: NSSize, embedded: Bool) -> Bool {
         let kf = keyboard.frame
         if embedded {
-            // Same slot as the top toolbar, inside the keyboard's top edge.
+            // Same slot as the top toolbar, inside the keyboard's top edge —
+            // pushed down below the translation card when one is open.
             let frame = NSRect(x: kf.minX, y: kf.maxY - size.height,
                                width: size.width, height: size.height)
             panel.setFrame(frame, display: true)

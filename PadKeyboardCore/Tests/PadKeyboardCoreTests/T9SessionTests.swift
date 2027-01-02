@@ -326,66 +326,94 @@ final class T9SessionTests: XCTestCase {
 
     // MARK: - 拼音组合选择
 
-    func testOfferCarriesReadingsAndSelectingOneFiltersCandidates() {
+    func testReadingsOfferNextSyllableAndPinningFilters() {
         let (session, sink) = makeReadingSession()
         session.handle(.digit("6"))
         session.handle(.digit("8"))
         let mixed = session.offer()
-        XCTAssertEqual(mixed.readings, ["mu", "nu", "nv", "ou"])
-        XCTAssertNil(mixed.selectedReading)
+        XCTAssertEqual(mixed.readings, ["nv", "mu", "nu", "ou"])
+        XCTAssertEqual(mixed.pinnedReadings, [])
         XCTAssertTrue(mixed.candidates.map(\.text).contains("女"))
         XCTAssertTrue(mixed.candidates.map(\.text).contains("欧"))
 
-        session.selectReading("ou")
+        XCTAssertTrue(session.selectReading("ou"))
         let chosen = session.offer()
-        XCTAssertEqual(chosen.selectedReading, "ou")
+        XCTAssertEqual(chosen.pinnedReadings, ["ou"])
         XCTAssertEqual(chosen.pinyin, "ou")
-        XCTAssertEqual(chosen.readings, ["mu", "nu", "nv", "ou"])
+        XCTAssertEqual(chosen.readings, [])
         XCTAssertEqual(chosen.candidates.map(\.text), ["欧", "偶"])
         XCTAssertTrue(chosen.candidates.allSatisfy { $0.pinyin == "ou" })
 
         // Space commits the first word of the chosen reading.
         XCTAssertEqual(session.handle(.space), .handled)
         XCTAssertEqual(sink.text, "欧")
-        XCTAssertNil(session.selectedReading)
+        XCTAssertEqual(session.pinnedReadings, [])
         XCTAssertFalse(session.isComposing)
     }
 
-    func testEditingDigitsClearsTheChosenReading() {
+    func testEditingDigitsClearsPinnedReadings() {
         let (session, _) = makeReadingSession()
         session.handle(.digit("6"))
         session.handle(.digit("8"))
-        session.selectReading("ou")
-        XCTAssertEqual(session.selectedReading, "ou")
+        XCTAssertTrue(session.selectReading("ou"))
+        XCTAssertEqual(session.pinnedReadings, ["ou"])
 
+        // Typing another digit, backspace, 分词 and 重输 all drop the pin.
         session.handle(.digit("4"))
-        XCTAssertNil(session.selectedReading)
-        XCTAssertEqual(session.digits, "684")
+        XCTAssertEqual(session.pinnedReadings, [])
 
         session.handle(.backspace)
-        session.selectReading("ou")
-        XCTAssertEqual(session.selectedReading, "ou")
+        XCTAssertTrue(session.selectReading("ou"))
+        XCTAssertEqual(session.pinnedReadings, ["ou"])
         session.handle(.backspace)
-        XCTAssertNil(session.selectedReading)
+        XCTAssertEqual(session.pinnedReadings, [])
 
         session.handle(.segment)
-        XCTAssertNil(session.selectedReading)
+        XCTAssertEqual(session.pinnedReadings, [])
 
-        session.handle(.digit("8"))
-        session.selectReading("ou")
         session.handle(.clear)
-        XCTAssertNil(session.selectedReading)
+        XCTAssertEqual(session.pinnedReadings, [])
+        XCTAssertFalse(session.isComposing)
     }
 
-    func testSelectingAMultiSyllableReadingFiltersToThatReading() {
-        let (session, _) = makeReadingSession()
+    func testMultiSyllableReadingsArePinnedStepByStep() {
+        let (session, sink) = makeReadingSession()
         for d in "64426" { session.handle(.digit(d)) }
-        XCTAssertTrue(session.offer().readings.contains("ni'hao"))
-        session.selectReading("ni'hao")
-        let offer = session.offer()
-        XCTAssertEqual(offer.selectedReading, "ni'hao")
-        XCTAssertEqual(offer.pinyin, "ni hao")
-        XCTAssertEqual(offer.candidates.map(\.text), ["你好"])
+        // Nothing is pinned until the user picks: the column offers the first
+        // syllable and normal candidates still include 你好.
+        let first = session.offer()
+        XCTAssertEqual(first.pinnedReadings, [])
+        XCTAssertEqual(first.readings, ["ni"])
+        XCTAssertEqual(first.pinyin, "ni hao")
+        XCTAssertEqual(first.candidates.map(\.text), ["你好"])
+
+        // Picking the first syllable moves the column to the second.
+        XCTAssertTrue(session.selectReading("ni"))
+        let second = session.offer()
+        XCTAssertEqual(second.pinnedReadings, ["ni"])
+        XCTAssertEqual(second.readings, ["hao", "gan"])
+        XCTAssertEqual(second.pinyin, "ni …")
+        XCTAssertEqual(second.candidates.map(\.text), ["你好"])
+
+        // Picking the last syllable completes the reading.
+        XCTAssertTrue(session.selectReading("hao"))
+        let third = session.offer()
+        XCTAssertEqual(third.pinnedReadings, ["ni", "hao"])
+        XCTAssertEqual(third.readings, [])
+        XCTAssertEqual(third.pinyin, "ni hao")
+        XCTAssertEqual(third.candidates.map(\.text), ["你好"])
+
+        XCTAssertEqual(session.handle(.space), .handled)
+        XCTAssertEqual(sink.text, "你好")
+    }
+
+    func testSelectingANonOfferedReadingIsIgnored() {
+        let (session, _) = makeReadingSession()
+        session.handle(.digit("6"))
+        session.handle(.digit("8"))
+        XCTAssertFalse(session.selectReading("hao"))
+        XCTAssertEqual(session.pinnedReadings, [])
+        XCTAssertEqual(session.offer().readings, ["nv", "mu", "nu", "ou"])
     }
 
     // MARK: - Candidate count
